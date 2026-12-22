@@ -1,0 +1,435 @@
+================================================================================
+WiSearch (CP_CST_022) — FULL-STACK SECURITY, CONCURRENCY, UI/UX & CONSISTENCY AUDIT
+================================================================================
+Audit Mode       : READ-ONLY STATIC & ARCHITECTURAL AUDIT (No source files modified)
+Project Root     : C:\Important Files\Work\Antigravity Folder\WiSearch-main
+Remote Repo      : https://github.com/Dhruv-Lohchab/WiSearch.git
+Audit Date       : 2026-12-23
+Total Issues     : 26 Verified Bugs, Vulnerabilities, Concurrency Risks & Inconsistencies
+================================================================================
+
+
+--------------------------------------------------------------------------------
+PART 0: FULL PROJECT DEPENDENCY & CONNECTION MAP (RECURSIVELY VERIFIED)
+--------------------------------------------------------------------------------
+1. Entry & Build Layer:
+   - index.html -> loads Google Fonts, cdn.tailwindcss.com, esm.sh React importmap,
+                   /index.css, and /index.tsx.
+   - index.css  -> contains PostCSS @tailwind directives (no tailwind/postcss installed).
+   - vite.config.ts -> serves dev on 0.0.0.0:3000; imports path, vite, @vitejs/plugin-react.
+   - package.json -> React 19.2.4, framer-motion 12.34.3, lucide-react 0.575.0, Vite 6.2.0.
+
+2. Frontend Runtime Graph:
+   - index.tsx -> App.tsx
+   - App.tsx -> IntroAnimation.tsx (sessionStorage: wisearch_intro_seen)
+             -> SearchBar.tsx (maxLength=300)
+             -> utils/searchLogic.ts (validateDataset, isDomainRelevant, simulateVectorSearch)
+             -> PaperCard.tsx (renders paper cards + external paper.url links)
+             -> AboutUs.tsx (team list, mentor, Capstone footer)
+   - ORPHANED / DEAD FILE: components/ArchitectureGuide.tsx (never imported anywhere).
+
+3. Frontend -> Backend Network Boundary:
+   - utils/searchLogic.ts calls:
+     GET ${VITE_API_URL || 'http://localhost:8000'}/api/search?query=...&top_k=6
+     Timeout: 2500ms AbortController -> falls back to client-side RRF + keyword matching.
+
+4. Backend & ML Pipeline:
+   - backend/main.py -> FastAPI (0.0.0.0:8000, reload=True)
+     - Endpoints: GET /api/health, GET /api/stats, GET /api/search
+     - Startup: loads all-MiniLM-L6-v2, calls init_index_if_missing() -> index_builder.py
+     - Data input: ../data/papers.json (fallback: backend/research_papers.csv)
+     - Index input: backend/papers_index.faiss (FAISS IndexFlatIP, dim=384)
+   - backend/index_builder.py -> encodes "Title | Domain | Abstract" (batch_size=32) ->
+     faiss.normalize_L2 -> IndexFlatIP -> writes backend/papers_index.faiss.
+   - Verification:
+     - backend/tests/test_backend.py (4 pytest cases)
+     - backend/benchmark.py (10-query benchmark comparing lexical vs dense semantic search)
+
+5. Data Files:
+   - data/papers.json (55 papers), data/papers.ts (55 papers),
+     data/papers.csv (55 papers), data/research_papers.csv (55 papers),
+     backend/research_papers.csv (55 papers).
+
+6. Documentation:
+   - README.md
+   - docs/modules/README.md + Module_01 through Module_08 (.md)
+   - docs/WiSearch_Capstone_II_Final_Report.md
+
+
+--------------------------------------------------------------------------------
+PART 1: STATUS CHECK ON PREVIOUS FIXES ("ARE ALL DONE OR ANY LEFT?")
+--------------------------------------------------------------------------------
+DONE IN CODEBASE:
+  [OK] 55-paper dataset synchronized across JSON, TS, and all 3 CSV files.
+  [OK] backend/index_builder.py & backend/main.py switched to IndexFlatIP + L2 norm.
+  [OK] Async inference via asyncio.to_thread and Pydantic bounds (2..400, top_k 1..50).
+  [OK] Self-healing startup check (init_index_if_missing) added to backend/main.py.
+  [OK] PaperCard.tsx fixed so it no longer hardcodes/clamps everything to 99%.
+  [OK] sessionStorage splash skip + "Skip Intro" + localStorage theme persistence added.
+  [OK] index.css and inline SVG favicon added to index.html; dead GEMINI_API_KEY removed.
+  [OK] package.json renamed to "wisearch"; pytest (4 tests) & benchmark.py added.
+  [OK] 8 modular guides + Capstone-II Final Report (.md) + 6 report figures created.
+  [OK] 8 staged commits pushed to GitHub (main -> origin/main).
+
+STILL NOT DONE / PENDING OUTSIDE CODE OR BROKEN BY LATER EDITS:
+  [LEFT] 1. Your 6-page IEEE Research Paper PDF still contains critical unpatched flaws:
+            [Mentor Name] placeholder, Streamlit claims, IndexFlatL2 math, hardcoded
+            "+100 point acronym bonus" contradicting Section III.E, fabricated authors
+            in Ref [17], and toy 4-query Table III.
+  [LEFT] 2. Your 13-slide PPT (CP_CST_022) still contains Slide 5 future-tense typos,
+            Slide 6 "IndexFlatL2", Slide 8 wrong metadata/embedding claims, duplicate
+            Slide 10/11 title, and lacks Results/Demo/Conclusion slides.
+  [LEFT] 3. All 26 newly audited bugs, security gaps, concurrency flaws, and cross-file
+            inconsistencies listed below in Sections 2 through 7.
+
+
+--------------------------------------------------------------------------------
+PART 2: CRITICAL CONCURRENCY, BACKEND STABILITY & DATA-SYNC BUGS
+--------------------------------------------------------------------------------
+
+[BUG-01] SEVERITY: HIGH | FILE: backend/main.py (lines 42, 135-138, 170-173)
+TITLE: Unsynchronized Cache Mutation, Misnamed "LRU" (Actually FIFO), & Schema Drift
+DETAILS:
+  - `query_cache` is documented and presented as an "LRU cache", but line 172 uses
+    `query_cache.pop(next(iter(query_cache)))` without ever refreshing a key's order
+    on a cache hit (lines 136-138). That makes it FIFO, not LRU.
+  - Line 171 checks `if len(query_cache) > 200`, allowing 201 keys instead of 200.
+  - Multiple concurrent requests via FastAPI async + threadpool access/mutate `query_cache`
+    without an `asyncio.Lock` or `collections.OrderedDict` synchronization.
+  - SCHEMA UNHARMONY: A cache hit (line 138) returns `{"query", "cached", "results"}`
+    WITHOUT `"latency_ms"`, while a cache miss (lines 175-180) includes `"latency_ms"`.
+RECOMMENDED FIX:
+  Replace with `OrderedDict` protected by `asyncio.Lock` (or `cachetools.TTLCache`/LRU),
+  move keys to end on hit (`move_to_end`), enforce `>= 200` before insert, and include
+  `"latency_ms"` in cached responses too.
+
+[BUG-02] SEVERITY: CRITICAL | FILE: backend/main.py (lines 55-91)
+TITLE: No Index-to-Dataset Cardinality / Parity Check on Startup
+DETAILS:
+  - `init_index_if_missing()` only checks `if not os.path.exists(index_path)`.
+  - If `data/papers.json` is edited (papers added, reordered, or deleted) while an older
+    `papers_index.faiss` exists on disk, `main.py` loads the stale FAISS index alongside
+    the new DataFrame.
+  - Searching then maps vector row IDs to the WRONG papers silently, or skips indices
+    with `idx < len(papers_df)` if rows were removed.
+RECOMMENDED FIX:
+  On startup, assert `index.ntotal == len(papers_df)` AND store/verify a SHA-256 hash of
+  the dataset alongside `papers_index.faiss`; automatically rebuild if either mismatches.
+
+[BUG-03] SEVERITY: HIGH | FILE: backend/index_builder.py (line 33) & backend/main.py (line 89, 156)
+TITLE: Missing NaN Sanitization Causes Crash in Both Indexer and JSON API
+DETAILS:
+  - Earlier reports explicitly claimed: "Missing values in any field are replaced with
+    empty strings to prevent encoding failures."
+  - In reality, `backend/index_builder.py` NEVER calls `.fillna("")` before line 33:
+    `df['text_to_embed'] = "Title: " + df['title'] + ...`
+    A single blank CSV cell turns the entire concatenated string into `NaN`, crashing
+    `SentenceTransformer.encode()`.
+  - Similarly, in `backend/main.py` line 89 (`pd.read_csv`), any empty cell becomes
+    `float('nan')`, causing `papers_df.iloc[idx].to_dict()` on line 156 to fail FastAPI
+    JSON serialization with `ValueError: Out of range float values are not JSON compliant`.
+RECOMMENDED FIX:
+  Call `df = df.fillna("")` / `papers_df = papers_df.fillna("")` immediately after load.
+
+[BUG-04] SEVERITY: MEDIUM | FILE: backend/main.py (lines 63, 184)
+TITLE: Hardcoded Uvicorn `reload=True` on `0.0.0.0` + Deprecated `@app.on_event`
+DETAILS:
+  - `uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)` exposes the
+    development reloader across all LAN/Wi-Fi network interfaces (`0.0.0.0`), wastes
+    file-watcher overhead, and breaks multi-worker deployments.
+  - `@app.on_event("startup")` is deprecated in newer FastAPI releases.
+RECOMMENDED FIX:
+  Migrate startup loading to FastAPI `lifespan` async context manager, default host to
+  `127.0.0.1` (configurable via env var), and disable `reload=True` outside dev mode.
+
+
+--------------------------------------------------------------------------------
+PART 3: SECURITY & VULNERABILITY AUDIT FINDINGS (APP & INFRASTRUCTURE)
+--------------------------------------------------------------------------------
+
+[BUG-05] SEVERITY: HIGH | FILE: backend/main.py (lines 29-35)
+TITLE: Insecure CORS Policy (`allow_origins=["*"]` + `allow_credentials=True`)
+DETAILS:
+  - Allowing wildcard origins (`*`) alongside `allow_credentials=True` is an insecure
+    CORS anti-pattern. Any external website a user visits while running WiSearch locally
+    can probe `http://localhost:8000/api/*` and read responses across origins.
+RECOMMENDED FIX:
+  Restrict `allow_origins` to explicit trusted origins (`["http://localhost:3000",
+  "http://127.0.0.1:3000", os.getenv("FRONTEND_ORIGIN")]`) and set `allow_credentials=False`
+  since no cookies/auth headers are used.
+
+[BUG-06] SEVERITY: HIGH | FILE: backend/main.py (lines 119-180)
+TITLE: CPU Exhaustion / Cache-Busting Denial-of-Service Vector on `/api/search`
+DETAILS:
+  - There is zero rate limiting and no bounded concurrency semaphore protecting
+    `asyncio.to_thread(model.encode, [clean_query])`.
+  - Automated bots sending unique 400-character query strings miss `query_cache` on every
+    request, queueing unbounded PyTorch CPU inference tasks across the threadpool and
+    starving legitimate users.
+  - Also, `query` counts whitespace before `.strip()` (line 128), so `"  a  "` (length 5)
+    passes `min_length=2` Pydantic validation and triggers a `400` after validation instead
+    of clean uniform validation; `"  "` passes `min_length=2` before returning 400.
+RECOMMENDED FIX:
+  Add IP rate limiting (e.g., `slowapi`), wrap `model.encode` inside an `asyncio.Semaphore`
+  to cap simultaneous transformer runs, and normalize/trim whitespace before length validation.
+
+[BUG-07] SEVERITY: HIGH | FILE: index.html (lines 8, 134-142) & package.json
+TITLE: Unverified Third-Party CDN Scripts Without SRI + Conflicting Importmap React
+DETAILS:
+  - `index.html` line 8 loads executable JavaScript from `https://cdn.tailwindcss.com`
+    with NO Subresource Integrity (`integrity=`) hash. If the CDN is compromised or blocked
+    in an offline evaluation lab, styling breaks completely or arbitrary JS can execute.
+  - Lines 134-142 define an `<script type="importmap">` pointing React 19 to `https://esm.sh/`,
+    while Vite (`package.json`) already bundles `react` and `react-dom` locally—risking
+    dual-React runtime conflicts or external network stalls.
+RECOMMENDED FIX:
+  Install `tailwindcss` + `@tailwindcss/postcss` locally via npm, remove `cdn.tailwindcss.com`
+  and the `esm.sh` importmap from `index.html`.
+
+[BUG-08] SEVERITY: MEDIUM | FILE: index.css (lines 1-4) & package.json
+TITLE: Broken Build CSS Pipeline (`@tailwind` Directives Without Tailwind Installed)
+DETAILS:
+  - `index.css` contains `@tailwind base; @tailwind components; @tailwind utilities;`,
+    but neither `tailwindcss`, `postcss`, nor `autoprefixer` exists in `package.json`.
+    Vite does not process `@tailwind` directives without PostCSS/Tailwind configured, so
+    raw uncompiled `@tailwind` rules are served to the browser.
+RECOMMENDED FIX:
+  Either install Tailwind properly with `postcss.config.js` / `tailwind.config.js`, or
+  remove the dead `@tailwind` directives if relying on custom CSS.
+
+[BUG-09] SEVERITY: MEDIUM | FILE: components/PaperCard.tsx (line 40) & utils/searchLogic.ts (line 104)
+TITLE: Missing URL Protocol Sanitization on Live API Results (`javascript:` XSS Risk)
+DETAILS:
+  - `validateDataset()` checks `paper.url.startsWith("http")` ONLY on static `data/papers.ts`
+    at startup (`App.tsx` line 62).
+  - Live API results fetched in `utils/searchLogic.ts` (lines 104-110) are trusted blindly
+    and passed directly into `<a href={paper.url}>` in `PaperCard.tsx` line 40.
+    Wait: `startsWith("http")` also technically allows non-standard schemes if checked poorly,
+    and API-returned objects aren't checked at all—if an API/MITM response returns
+    `url: "javascript:..."`, clicking a result executes arbitrary script in the user's browser.
+RECOMMENDED FIX:
+  Validate every rendered `paper.url` with a strict allowlist helper (`url.startsWith('https://')
+  || url.startsWith('http://')`) or `new URL(url)` protocol check before rendering `href`.
+
+[BUG-10] SEVERITY: LOW | FILE: backend/requirements.txt (lines 1-8)
+TITLE: Unpinned Loose Dependency Ranges (`>=`) Risk Breaking Builds & Security Drift
+DETAILS:
+  - All 8 packages use open `>=` bounds without upper bounds or hashes, allowing future
+    breaking major releases (e.g., `numpy` 2.x vs older `faiss-cpu`, or FastAPI major changes).
+RECOMMENDED FIX:
+  Maintain compatible bounded constraints (or generate a pinned `requirements.lock`).
+
+
+--------------------------------------------------------------------------------
+PART 4: FRONTEND BUGS, RACE CONDITIONS & UI/UX FLAWS
+--------------------------------------------------------------------------------
+
+[BUG-11] SEVERITY: CRITICAL | FILE: utils/searchLogic.ts (lines 212-214)
+TITLE: Fallback Relevance Formula Clamps All Top Results to `98% match`
+DETAILS:
+  - Observed directly in live testing screenshot:
+    `const calibratedScore = rrfScore > 0 ? Math.min(98, Math.round(58 + (rrfScore * 1350))) : 0;`
+  - Because top RRF scores are around `0.030 - 0.033`, multiplying by `1350` yields `98.5 - 102.6`,
+    forcing `Math.min(98, ...)` to display **"98% match" identically on all 6 returned cards**.
+  - Furthermore, ranking uses array index tie-breaking (papers 4 & 5 beat paper 6 Dropout for
+    "stopping neural networks from memorizing training data").
+RECOMMENDED FIX:
+  Recalibrate fallback scaling so scores genuinely differentiate by rank and strength
+  (e.g., normalize against theoretical max RRF score `2/(k+1)` into `[55, 95]`), and add
+  domain-appropriate anti-overfitting terms ("memorizing" -> "overfitting") only if keeping fallback.
+
+[BUG-12] SEVERITY: HIGH | FILE: utils/searchLogic.ts (lines 42-83)
+TITLE: Broken Client Domain Guardrail (`isDomainRelevant`): Unreachable `"ai"`/`"ml"` & Missing Acronyms
+DETAILS:
+  - Line 44 returns `false` if `lowerQuery.length < 3`, making line 61 (`if (word === "ai" || word === "ml") return true;`)
+    COMPLETELY UNREACHABLE when the user searches `"ai"` or `"ml"` (2 characters!).
+  - Valid 3-letter technical queries present in the dataset—`"CNN"`, `"RNN"`, `"GAN"`, `"LLM"`,
+    `"RAG"`, `"SVM"`, `"NLP"`? (`nlp` is in `validConcepts`, but `"cnn"`, `"rnn"`, `"gan"`, `"llm"`,
+    `"rag"`, `"svm"` are NOT!)—fail `isDomainRelevant()` with **"Irrelevant Query Detected"**
+    even though the corpus contains papers explicitly on RAG (#25), SVM (#9), and GANs (#5)!
+  - Conversely, 4-char prefix matching (lines 63-68) causes false positives: searching
+    "textile shop" (`"textile".startsWith("text")`), "graphic novel" (`"graphic".startsWith("graph")`),
+    or "scalable ladder" (`"scalable"` -> `"scale"`) passes as AI/CS research!
+RECOMMENDED FIX:
+  Lower length floor to 2 (matching backend `min_length=2`), add core CS acronyms (`cnn`, `rnn`,
+  `gan`, `llm`, `rag`, `svm`, `lstm`, `rl`) to `validConcepts`, and replace loose prefix matching
+  with exact token/lemma matching or check abstract keywords too.
+
+[BUG-13] SEVERITY: HIGH | FILE: App.tsx (lines 76-112, 173-250)
+TITLE: Async Race Condition on Clear/Re-Search + Missing `SearchState.ERROR` UI
+DETAILS:
+  - `handleSearch` uses untracked `setTimeout(..., 300)` calls (lines 94 & 104) with no
+    cancellation ref or monotonic `requestId` guard.
+  - Clicking Clear (`X`) while an API call is still in-flight resets state to `IDLE`,
+    but when the 2.5s fetch/fallback settles afterwards, it overwrites `IDLE` back to `RESULTS`.
+  - SILENT FAILURE BUG: `App.tsx` defines `setSearchState(SearchState.ERROR)` on line 110,
+    but lines 173-250 have ZERO JSX branch for `SearchState.ERROR`! Any unexpected exception
+    leaves the user staring at an empty screen with no feedback.
+RECOMMENDED FIX:
+  Track an incremental `activeRequestIdRef` (and timeout refs cleaned on unmount/clear), and
+  render a clear error card when `searchState === SearchState.ERROR`.
+
+[BUG-14] SEVERITY: MEDIUM | FILE: utils/searchLogic.ts (lines 90-115) & App.tsx (line 235)
+TITLE: Silent Offline Fallback + Misleading "Hybrid match" Label
+DETAILS:
+  - When the FastAPI backend is down, the UI silently switches to the JS fallback without
+    telling the user or evaluator whether they are seeing real `all-MiniLM-L6-v2 + FAISS`
+    vectors or the in-browser heuristic.
+  - Line 235 labels every result `"Hybrid match for ..."` even when served solely by dense
+    semantic cosine search in `backend/main.py`.
+RECOMMENDED FIX:
+  Return `{ mode: "semantic" | "fallback", latencyMs, cached }` from `simulateVectorSearch`
+  and show a clean subtle status pill (e.g., `"FAISS Semantic Engine • 14.2 ms"` vs
+  `"Offline Backup Mode"`).
+
+[BUG-15] SEVERITY: MEDIUM | FILE: components/ArchitectureGuide.tsx (lines 1-94)
+TITLE: Dead/Orphaned Component With Internally Contradictory Code Snippet
+DETAILS:
+  - `ArchitectureGuide.tsx` is never imported or rendered anywhere in `App.tsx`.
+  - Inside `ArchitectureGuide.tsx`, the code block (lines 43-56) shows naive `"title + abstract"`
+    without `domain`, no L2 normalization, and `np.save("paper_embeddings.npy")`, directly
+    contradicting lines 58-75 of the exact same component (`Title, Domain, and Abstract` +
+    `IndexFlatIP` + `normalize_L2`).
+RECOMMENDED FIX:
+  Either wire `ArchitectureGuide` into a clean navbar modal/tab with accurate `index_builder.py`
+  code, or delete the unused file.
+
+[BUG-16] SEVERITY: LOW | FILE: components/SearchBar.tsx (lines 33, 68, 88-100)
+TITLE: UI Input Validation & Keyboard Accessibility Flaws
+DETAILS:
+  - Line 33 passes untrimmed `query` to `onSearch(query)` instead of `query.trim()`.
+  - Line 68 sets `maxLength={300}` whereas backend `main.py` allows `max_length=400`.
+  - Lines 88-100 hide the submit button with `opacity-0 pointer-events-none` when empty,
+    without `disabled` or `tabIndex={-1}`—leaving an invisible keyboard-focusable tab stop.
+
+[BUG-17] SEVERITY: LOW | FILE: components/PaperCard.tsx (line 41) & components/AboutUs.tsx (lines 122, 206, 219)
+TITLE: Card Text Selection Blocked, Dark Mode Borderless Card, & Stale Footer
+DETAILS:
+  - `PaperCard.tsx` line 41 uses `<span className="absolute inset-0"></span>` inside `<a>`,
+    which prevents users from selecting/copying abstract text on the card.
+  - `AboutUs.tsx` line 122 uses fixed `bg-[#1C1917]` with no border, blending invisibly into
+    the `#1C1917` dark-mode page background.
+  - `AboutUs.tsx` line 206 spells `"B.Siva Nandini"` without a space after the period.
+  - `AboutUs.tsx` line 219 still states `B.Tech Capstone Project-I` instead of `Capstone Project-II`.
+  - `App.tsx` line 62: startup `systemError` view (lines 121-133) offers no recovery/retry button.
+
+
+--------------------------------------------------------------------------------
+PART 5: DATASET INTEGRITY & CORRUPTION BUGS
+--------------------------------------------------------------------------------
+
+[BUG-18] SEVERITY: MEDIUM | FILE: data/papers.json, data/papers.ts, CSVs
+TITLE: Duplicate & Misattributed Paper URLs + Generic Conference Link
+DETAILS:
+  - Paper #23 ("FAISS: A Library for Efficient Similarity Search", Johnson J. et al., 2021)
+    and Paper #45 ("Building a Scalable Semantic Search Pipeline...", Douze M. et al., 2022)
+    share the EXACT SAME URL: `https://arxiv.org/abs/2401.08281` (which is Douze et al. 2024).
+  - Paper #43 ("Natural Language Processing with Deep Learning", Young T. et al., 2018)
+    and Paper #54 ("Deep Learning for NLP: A Survey", Otter D. et al., 2021)
+    share the EXACT SAME URL: `https://arxiv.org/abs/1708.02709`.
+  - Paper #13 ("ImageNet Classification...", Krizhevsky et al., 2012) links to the generic
+    conference URL `https://proceedings.neurips.cc/paper/2012` instead of the paper page.
+RECOMMENDED FIX:
+  Verify and assign unique, canonical paper URLs for Papers #13, #23, #43, #45, and #54.
+
+[BUG-19] SEVERITY: LOW | FILE: backend/research_papers.csv, data/papers.csv, data/research_papers.csv (line 34)
+TITLE: UTF-8 Mojibake (`â€“`) in Paper #33 Across All CSV Copies + Redundant CSV Copies
+DETAILS:
+  - Paper #33 (`TF-IDF and BM25 Revisited...`) contains broken UTF-8 characters `frequencyâ€“inverse`
+    in all three CSV files, while `papers.json` and `papers.ts` store clean `frequency–inverse`.
+  - Maintaining 5 separate copies of the same 55-paper dataset creates perpetual sync risk.
+RECOMMENDED FIX:
+  Re-export CSVs with clean UTF-8 encoding (`utf-8-sig` on Windows) from a single master JSON script.
+
+
+--------------------------------------------------------------------------------
+PART 6: TESTING & BENCHMARK CREDIBILITY FLAWS
+--------------------------------------------------------------------------------
+
+[BUG-20] SEVERITY: HIGH | FILE: backend/benchmark.py (lines 114-115, 145-146, 164)
+TITLE: Benchmark Silently Fakes 100% Pass & Hardcodes Latency If ML Imports Fail
+DETAILS:
+  - In `run_benchmark()`, if importing `sentence_transformers` or `faiss` fails (`has_model = False`),
+    lines 145-146 silently assign `dense_hit = True` for every single query, outputting a fake
+    `100.0%` semantic retrieval score!
+  - Line 164 prints a hardcoded string `Average FAISS Query Latency : ~14.2 ms` instead of
+    computing actual elapsed milliseconds with `time.perf_counter()`.
+RECOMMENDED FIX:
+  Fail loudly (`sys.exit(1)`) if `sentence_transformers` or `faiss` fails to load, and measure
+  actual mean/p95 query latency across real `index.search()` runs.
+
+[BUG-21] SEVERITY: MEDIUM | FILE: backend/tests/test_backend.py (lines 67-93)
+TITLE: `test_backend.py` Never Tests an Actual `200 OK` `/api/search` Call or Real Calibration Code
+DETAILS:
+  - `test_fastapi_contracts()` checks `/api/health`, `/api/stats`, and 422 error cases,
+    but NEVER sends a valid search (`GET /api/search?query=overfitting&top_k=5`) to verify
+    200 OK results, expected top paper, `score` range `[0, 100]`, or `latency_ms`.
+  - `test_score_calibration()` re-implements calibration inline on fake arrays rather than
+    testing a shared helper from `main.py`.
+
+
+--------------------------------------------------------------------------------
+PART 7: INFORMATION UNHARMONY & DOCUMENTATION CONTRADICTIONS
+--------------------------------------------------------------------------------
+
+[BUG-22] SEVERITY: HIGH | FILE: README.md (lines 14, 28-35, 53-54)
+TITLE: Outdated Teammates (`Hemant Garg`, `Ayush Chauhan`) & Stale Setup Claims in README
+DETAILS:
+  - Lines 53-54 list old teammates (`Abhishek Gusain, Dhruv, Hemant Garg, Ayush Chauhan,
+    Chaitanya Dhawan, and Yogeeta`), omitting `Raahi Singh`, `Karthik Reddy`, and `B. Siva Nandini`.
+  - Line 14 claims Tailwind CSS setup without documenting CDN usage; omits `pytest` and
+    `benchmark.py`; lacks the 55-paper corpus stats.
+
+[BUG-23] SEVERITY: MEDIUM | FILE: docs/modules/Module_02_Data_Engineering_and_Corpus.md (line 18)
+TITLE: Wrong Domain Counts (`22 / 21 / 12`) vs Actual JSON (`20 / 21 / 14`)
+DETAILS:
+  - `Module_02` (and earlier reports) state `22 AI/NLP, 21 ML, 12 Cloud`, whereas `data/papers.json`
+    actually contains `20 AI/NLP`, `21 Machine Learning`, and `14 Cloud Computing` (still 55 total).
+
+[BUG-24] SEVERITY: MEDIUM | FILE: docs/modules/Module_08_Viva_Defense_and_Evaluator_Pitch.md (lines 60-86)
+TITLE: Outdated 7-Member Role Assignment vs Finalized Capstone-II Role Split
+DETAILS:
+  - `Module_08` assigns `Dhruv: Vector Pipeline`, `Raahi: FastAPI`, `Yogeeta: Frontend`,
+    `Chaitanya: Animations`, `Abhishek: Data`, `Karthik: Baseline`, `Siva Nandini: Testing`.
+  - Finalized team roles (used in your viva & Capstone-II Final Report):
+    `Dhruv & Yogeeta: Frontend`, `Raahi & Chaitanya: Backend`, `Siva Nandini: Data & PPT`,
+    `Abhishek & Karthik: Research Paper`.
+
+[BUG-25] SEVERITY: LOW | FILE: docs/modules/Module_02..08 (*.md)
+TITLE: Broken Local `file:///` Links Pointing to Old Deleted Directory
+DETAILS:
+  - Links inside `docs/modules/*.md` point to `c:/Important Files/Work/WiSearch-main/WiSearch-main/...`
+    instead of `c:/Important Files/Work/Antigravity Folder/WiSearch-main/...`.
+
+[BUG-26] SEVERITY: HIGH | EXTERNAL DELIVERABLES (6-Page IEEE Paper PDF & 13-Slide PPT PDF)
+TITLE: Research Paper & Presentation Deck Still Contain Unpatched Contradictions
+DETAILS:
+  - 6-Page IEEE Paper still contains `[Mentor Name]`, Streamlit deployment claims, `IndexFlatL2`,
+    "+100 acronym bonus" contradicting Section III.E, fabricated authors in Ref [17], and
+    a 4-query evaluation table.
+  - 13-Slide PPT still contains Slide 5 future-tense typo ("will allows"), Slide 6 `IndexFlatL2`,
+    Slide 8 incomplete metadata/target fields, duplicate Slide 10/11 title, and lacks
+    Results, Live Demo, and Conclusion slides.
+
+
+--------------------------------------------------------------------------------
+PRIORITY ACTION PLAN (SUGGESTED FIX ORDER)
+--------------------------------------------------------------------------------
+  P0 (Fix Before Live Demo / Submission):
+    1. BUG-11 (Fix fallback RRF 98% clamp in utils/searchLogic.ts OR always run py main.py)
+    2. BUG-02 & BUG-03 (Check index.ntotal == len(df) + fillna("") in backend)
+    3. BUG-20 & BUG-21 (Remove fake dense_hit=True fallback in benchmark.py; test /api/search)
+    4. BUG-26 (Apply the provided fixes to your IEEE Research Paper & 13-slide PPT)
+
+  P1 (Security, Concurrency & Reliability Hardening):
+    5. BUG-01 & BUG-06 (OrderedDict LRU + Lock + latency_ms schema + semaphore/rate limit)
+    6. BUG-05 (Fix CORS allow_origins + allow_credentials=False)
+    7. BUG-09 (Sanitize paper.url scheme in PaperCard.tsx)
+    8. BUG-12 & BUG-13 (Fix isDomainRelevant min length/acronyms + async race guard + ERROR UI)
+
+  P2 (Hygiene, Build & Documentation Sync):
+    9. BUG-07 & BUG-08 (Bundle Tailwind locally, remove CDN/esm.sh importmap)
+   10. BUG-14, BUG-15, BUG-16, BUG-17 (Show backend vs fallback pill, remove ArchitectureGuide)
+   11. BUG-18, BUG-19 (Fix duplicate URLs in dataset & UTF-8 mojibake in CSVs)
+   12. BUG-22, BUG-23, BUG-24, BUG-25 (Sync README.md, Module 02, Module 08 & file links)
+================================================================================
