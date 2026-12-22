@@ -1,0 +1,6 @@
+{
+  "count": 55,
+  "sha256": "eaf677967577ce89493596a20f4c43cbac46e20dc612685a67023baede45b114",
+  "model": "all-MiniLM-L6-v2",
+  "dim": 384
+}

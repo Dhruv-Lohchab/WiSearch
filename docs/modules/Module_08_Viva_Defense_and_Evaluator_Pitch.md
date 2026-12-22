@@ -56,33 +56,33 @@ The university rubric notes: *"All team members should be well aware of their in
 ┌───────────────────────┬───────────────────────────────┬────────────────────────────────────────────────────────┐
 │ Team Member           │ Designated Functional Area    │ 30-Second Technical Pitch for the Panel                │
 ├───────────────────────┼───────────────────────────────┼────────────────────────────────────────────────────────┤
-│ 1. Dhruv (Lead)       │ System Architecture & Math    │ "I architected the decoupled dual-pipeline system.     │
-│                       │                               │ I designed the L2-normalized cosine projection in      │
-│                       │                               │ FAISS IndexFlatIP to map [-1,1] to a [0,100] score."   │
+│ 1. Dhruv (Lead)       │ Frontend Engineering &        │ "As Team Lead, I engineered the React 19 UI integration│
+│                       │ Integration                   │ async race-condition guards, client timeout/fallback   │
+│                       │                               │ behavior, safe URL rendering, and live telemetry."     │
 ├───────────────────────┼───────────────────────────────┼────────────────────────────────────────────────────────┤
-│ 2. Raahi Singh        │ FastAPI Microservice & Async  │ "I built the asynchronous FastAPI service, configured  │
-│                       │                               │ threadpool worker offloading (asyncio.to_thread), CORS,│
-│                       │                               │ and in-memory LRU caching for sub-millisecond queries."│
+│ 2. Yogeeta            │ Frontend Architecture & State │ "I built the responsive React 19 SPA, Finite State     │
+│                       │                               │ Machine (IDLE, SEARCHING, RESULTS, ERROR), theme       │
+│                       │                               │ persistence, and accessible search interface."         │
 ├───────────────────────┼───────────────────────────────┼────────────────────────────────────────────────────────┤
-│ 3. Yogeeta            │ Frontend Architecture & State │ "I created the responsive SPA in React 19, managing    │
-│                       │                               │ the finite state machine (IDLE, SEARCHING, RESULTS),   │
-│                       │                               │ dark/light theme persistence, and glassmorphic UI."    │
+│ 3. Raahi Singh        │ FastAPI Microservice & Safety │ "I built the asynchronous FastAPI service with lifespan│
+│                       │                               │ checks, asyncio.to_thread offloading, concurrency caps,│
+│                       │                               │ per-IP rate limiting, and restricted CORS rules."      │
 ├───────────────────────┼───────────────────────────────┼────────────────────────────────────────────────────────┤
-│ 4. Chaitanya Dhawan   │ Client Animation & Debounce   │ "I implemented Framer Motion transitions, progress bar │
-│                       │                               │ interpolation, session-aware intro screens, and        │
-│                       │                               │ client-side input length guardrails (maxLength=300)."  │
+│ 4. Chaitanya Dhawan   │ FAISS Indexing & Caching      │ "I implemented L2-normalized FAISS IndexFlatIP cosine  │
+│                       │                               │ retrieval, SHA-256 index-dataset parity verification,  │
+│                       │                               │ affine score calibration, and OrderedDict LRU caching."│
 ├───────────────────────┼───────────────────────────────┼────────────────────────────────────────────────────────┤
-│ 5. Abhishek Gusain    │ Data Pipeline & Preprocessing │ "I curated and cleaned the 55-paper corpus, structured │
-│                       │                               │ the Title+Domain+Abstract semantic prompt weighting,   │
-│                       │                               │ and ensured schema parity across JSON, CSV, and TS."   │
+│ 5. B. Siva Nandini    │ Data Engineering & PPT        │ "I curated and synchronized the 55-paper corpus across │
+│                       │                               │ JSON, CSV, and TypeScript, verified unique URLs and    │
+│                       │                               │ Title+Domain+Abstract prompts, and structured the PPT."│
 ├───────────────────────┼───────────────────────────────┼────────────────────────────────────────────────────────┤
-│ 6. Karthik Reddy      │ Baseline Modeling & Standards │ "I built the Lexical (BM25 & TF-IDF) baseline in       │
-│                       │                               │ benchmark.py to test keyword overlap failure modes     │
-│                       │                               │ against dense vector representations."                 │
+│ 6. Abhishek Gusain    │ Research Paper (Theory & Math)│ "I authored the theoretical foundations, bi-encoder    │
+│                       │                               │ complexity proofs, and L2-normalized cosine derivation │
+│                       │                               │ in our IEEE research paper."                           │
 ├───────────────────────┼───────────────────────────────┼────────────────────────────────────────────────────────┤
-│ 7. B. Siva Nandini    │ Automated Testing & Metrics   │ "I formulated the automated pytest suite in            │
-│                       │                               │ test_backend.py, measuring Precision@5, MRR, and       │
-│                       │                               │ verifying vector dimensional contracts."               │
+│ 7. Karthik Reddy      │ Research Paper (Evaluation &  │ "I designed the comparative literature matrix and      │
+│                       │ Benchmarks)                   │ empirical 10-query benchmark analysis measuring        │
+│                       │                               │ 100% semantic recall against 60% keyword recall."      │
 └───────────────────────┴───────────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 

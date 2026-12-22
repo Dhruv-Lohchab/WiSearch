@@ -27,42 +27,43 @@ To achieve enterprise-grade performance, we decoupled the system into an **async
            │
            ▼
     [FastAPI Application (backend/main.py)]
-      ├── 1. CORS Middleware (Domain Access Validation)
-      ├── 2. Pydantic Parameter Bounds Validation
-      ├── 3. In-Memory LRU Cache Lookup (< 0.5ms hit)
+      ├── 1. Restricted CORS Middleware (Explicit Local / Frontend Origins)
+      ├── 2. Pydantic Bounds + Per-IP Rate Limiter (60 req/min)
+      ├── 3. Thread-Safe OrderedDict LRU Cache (< 0.5ms hit)
       │      └─ If Cache Miss:
-      ├── 4. Threadpool Worker (asyncio.to_thread) ◄─── (Unblocks GIL)
+      ├── 4. Semaphore(4) + Threadpool Worker (asyncio.to_thread) ◄─── (Unblocks GIL)
       │      └─ SentenceTransformer.encode() ──► 384-d vector
       ├── 5. FAISS IndexFlatIP Similarity Search ──► Top-K Indices
-      ├── 6. Score Normalization & Metadata Assembly
-      └── 7. Structured JSON Response Serialization
+      ├── 6. Score Normalization (calibrate_cosine_score) & NaN-Safe Assembly
+      └── 7. Structured JSON Response Serialization (Consistent latency_ms)
 ```
 
 ---
 
 ## 5.2 Server Lifecycle & Self-Healing Index Detection
 
-When the backend boots up (`py main.py`), it executes the startup lifecycle handler:
+When the backend boots up (`py main.py`), it executes the FastAPI `lifespan` context manager:
 
 ```python
 # backend/main.py
-@app.on_event("startup")
-async def startup_event():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     # 1. Load SentenceTransformer model into RAM
     model = SentenceTransformer('all-MiniLM-L6-v2')
-    
-    # 2. Check for serialized FAISS index
+
+    # 2. Verify FAISS index & SHA-256 dataset parity (rebuilds if missing/stale)
     init_index_if_missing()
-    
-    # 3. Mount pre-computed vectors and paper metadata
+
+    # 3. Mount pre-computed vectors and NaN-sanitized paper metadata
     index = faiss.read_index('papers_index.faiss')
-    papers_df = pd.DataFrame(json.load(open('../data/papers.json')))
+    papers_df = pd.DataFrame(json.load(open('../data/papers.json'))).fillna("")
+    yield
 ```
 
-### Self-Healing Index Logic (`init_index_if_missing`)
-If an engineer or cloud environment starts the server before running `index_builder.py`, traditional systems crash with `FileNotFoundError`. 
+### Self-Healing Index & SHA-256 Parity Verification (`init_index_if_missing`)
+If an engineer or cloud environment starts the server before running `index_builder.py`—or updates the 55-paper dataset without rebuilding the index—traditional systems either crash or silently map vectors to wrong rows.
 
-In WiSearch, `init_index_if_missing()` checks if `papers_index.faiss` is missing on disk. If so, it automatically calls the indexing pipeline dynamically, embeds the 55 papers, writes the index file, and mounts it into memory without failing startup.
+In WiSearch, `init_index_if_missing()` checks that both `papers_index.faiss` and `papers_index.meta.json` exist, verifies the dataset's **SHA-256 hash**, and asserts `index.ntotal == len(papers_df)`. If anything is missing or out of sync, it automatically invokes `build_index()` to regenerate a matching index on disk.
 
 ---
 
@@ -80,13 +81,14 @@ async def search(query: str):
 ```
 While `model.encode` is running, no other user can connect, and health checks will timeout.
 
-### The Enterprise Solution: Threadpool Offloading
-In [backend/main.py:115](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/backend/main.py#L115), we offload vector encoding to Python's external thread pool:
+### The Enterprise Solution: Threadpool Offloading, Concurrency Caps & Rate Limiting
+In [backend/main.py](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/backend/main.py), we offload vector encoding to Python's external thread pool bounded by an `asyncio.Semaphore(4)` so concurrent cache-busting traffic cannot saturate CPU cores:
 ```python
-query_vector = await asyncio.to_thread(model.encode, [clean_query])
+async with encode_semaphore:
+    query_vector = await asyncio.to_thread(model.encode, [clean_query])
 ```
 * The primary FastAPI event loop remains **100% free and responsive** to accept new incoming HTTP connections, return health probes, and serve cached responses.
-* Vector encoding runs concurrently on worker threads.
+* A per-IP sliding-window rate limiter (`60 requests / 60s`) protects the endpoint against automated flooding.
 
 ---
 
@@ -94,21 +96,24 @@ query_vector = await asyncio.to_thread(model.encode, [clean_query])
 
 In search engines, a significant percentage of queries are repetitive (e.g., users repeatedly querying *"BERT"*, *"ResNet"*, or *"overfitting"*).
 
-In [backend/main.py:108-112](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/backend/main.py#L108-L112), we implemented an **in-memory query cache**:
+In [backend/main.py](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/backend/main.py), we implemented a thread-safe **OrderedDict LRU query cache** protected by `asyncio.Lock()`:
 ```python
-cache_key = f"{clean_query.lower()}:{top_k}"
-if cache_key in query_cache:
-    return {"query": clean_query, "cached": True, "results": query_cache[cache_key]}
+async with cache_lock:
+    if cache_key in query_cache:
+        query_cache.move_to_end(cache_key)
+        return {"query": clean_query, "latency_ms": elapsed_ms, "cached": True, "results": query_cache[cache_key]}
 ```
 
 ### Memory Bound & Eviction
-To prevent unbounded memory growth, the cache enforces a maximum capacity limit:
+To prevent unbounded memory growth, the cache enforces a strict capacity of 200 items:
 ```python
-if len(query_cache) > 200:
-    query_cache.pop(next(iter(query_cache))) # Evicts the oldest entry (FIFO/LRU)
+async with cache_lock:
+    while len(query_cache) >= MAX_CACHE_SIZE:
+        query_cache.popitem(last=False) # Evicts the least recently used entry (True LRU)
+    query_cache[cache_key] = results
 ```
 * **Uncached Cold Query:** ~12–18 ms (Neural model forward pass + FAISS search).
-* **Cached Warm Query:** **0.3 ms** (Zero neural inference; instant dictionary return).
+* **Cached Warm Query:** **< 0.5 ms** (Zero neural inference; consistent `latency_ms` JSON schema).
 
 ---
 

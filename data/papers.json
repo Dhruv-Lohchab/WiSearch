@@ -114,7 +114,7 @@
         "authors":  "Krizhevsky A. et al.",
         "year":  2012,
         "domain":  "Machine Learning",
-        "url":  "https://proceedings.neurips.cc/paper/2012"
+        "url":  "https://dl.acm.org/doi/10.1145/3065386"
     },
     {
         "id":  14,
@@ -204,7 +204,7 @@
         "authors":  "Johnson J. et al.",
         "year":  2021,
         "domain":  "AI/NLP",
-        "url":  "https://arxiv.org/abs/2401.08281"
+        "url":  "https://arxiv.org/abs/1702.08734"
     },
     {
         "id":  24,
@@ -290,7 +290,7 @@
     {
         "id":  33,
         "title":  "TF-IDF and BM25 Revisited for Modern Information Retrieval",
-        "abstract":  "Term frequency–inverse document frequency and BM25 remain competitive baselines in modern information retrieval. We show that while neural retrieval surpasses TF-IDF on semantic queries, BM25 remains competitive on keyword-heavy queries.",
+        "abstract":  "Term frequency-inverse document frequency and BM25 remain competitive baselines in modern information retrieval. We show that while neural retrieval surpasses TF-IDF on semantic queries, BM25 remains competitive on keyword-heavy queries.",
         "authors":  "Robertson S. and Zaragoza H.",
         "year":  2020,
         "domain":  "AI/NLP",
@@ -483,7 +483,7 @@
         "authors":  "Otter D. et al.",
         "year":  2021,
         "domain":  "AI/NLP",
-        "url":  "https://arxiv.org/abs/1708.02709"
+        "url":  "https://arxiv.org/abs/1807.10854"
     },
     {
         "id":  55,

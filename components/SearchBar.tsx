@@ -30,7 +30,8 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch, onClear, isSearching, p
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (query.trim()) onSearch(query);
+    const trimmed = query.trim();
+    if (trimmed) onSearch(trimmed);
   };
 
   const handleClear = () => {
@@ -65,7 +66,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch, onClear, isSearching, p
               onFocus={() => setIsFocused(true)}
               onBlur={() => setIsFocused(false)}
               disabled={isSearching}
-              maxLength={300}
+              maxLength={400}
               aria-label="Academic search query"
             />
             
@@ -77,8 +78,11 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch, onClear, isSearching, p
               <button
                 type="button"
                 onClick={handleClear}
-                className="p-2 rounded-full text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#F7F5F0] hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                disabled={!(query.trim() || hasResults)}
+                tabIndex={(query.trim() || hasResults) ? 0 : -1}
+                className="p-2 rounded-full text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-[#F7F5F0] hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors disabled:opacity-50"
                 title="Clear search"
+                aria-label="Clear search"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -90,8 +94,10 @@ const SearchBar: React.FC<SearchBarProps> = ({ onSearch, onClear, isSearching, p
             `}>
               <button
                 type="submit"
-                disabled={isSearching}
-                className="bg-[#1C1917] dark:bg-[#F7F5F0] text-[#F7F5F0] dark:text-[#1C1917] p-2 rounded-full hover:bg-[#9A3412] dark:hover:bg-[#D6D3D1] dark:hover:text-[#1C1917] transition-all shadow-md"
+                disabled={!query.trim() || isSearching}
+                tabIndex={query.trim() ? 0 : -1}
+                aria-label="Submit search"
+                className="bg-[#1C1917] dark:bg-[#F7F5F0] text-[#F7F5F0] dark:text-[#1C1917] p-2 rounded-full hover:bg-[#9A3412] dark:hover:bg-[#D6D3D1] dark:hover:text-[#1C1917] transition-all shadow-md disabled:opacity-50"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>

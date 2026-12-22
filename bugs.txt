@@ -1,11 +1,11 @@
 ================================================================================
 WiSearch (CP_CST_022) — FULL-STACK SECURITY, CONCURRENCY, UI/UX & CONSISTENCY AUDIT
 ================================================================================
-Audit Mode       : READ-ONLY STATIC & ARCHITECTURAL AUDIT (No source files modified)
+Audit Mode       : RESOLVED IN CODEBASE & DOCS (Updated post-remediation)
 Project Root     : C:\Important Files\Work\Antigravity Folder\WiSearch-main
 Remote Repo      : https://github.com/Dhruv-Lohchab/WiSearch.git
 Audit Date       : 2026-12-23
-Total Issues     : 26 Verified Bugs, Vulnerabilities, Concurrency Risks & Inconsistencies
+Status Summary   : BUG-01 through BUG-25 Fixed in Repository; BUG-26 Pending (External PDF/PPT)
 ================================================================================
 
 
@@ -413,23 +413,48 @@ DETAILS:
 
 
 --------------------------------------------------------------------------------
-PRIORITY ACTION PLAN (SUGGESTED FIX ORDER)
+RESOLUTION STATUS (2026-12-23)
 --------------------------------------------------------------------------------
-  P0 (Fix Before Live Demo / Submission):
-    1. BUG-11 (Fix fallback RRF 98% clamp in utils/searchLogic.ts OR always run py main.py)
-    2. BUG-02 & BUG-03 (Check index.ntotal == len(df) + fillna("") in backend)
-    3. BUG-20 & BUG-21 (Remove fake dense_hit=True fallback in benchmark.py; test /api/search)
-    4. BUG-26 (Apply the provided fixes to your IEEE Research Paper & 13-slide PPT)
+  [FIXED] BUG-01 through BUG-06, BUG-10 (backend/main.py, index_builder.py, requirements.txt):
+    - True OrderedDict LRU cache + asyncio.Lock + consistent latency_ms JSON schema
+    - SHA-256 dataset hash + index.ntotal parity check + automatic rebuild on mismatch
+    - df.fillna("") across both index_builder.py and main.py
+    - FastAPI lifespan context manager, configurable host/port/dev reload
+    - Restricted CORS (explicit local origins + FRONTEND_ORIGIN, allow_credentials=False)
+    - asyncio.Semaphore(4), per-IP rate limiter (60 req/min), trimmed query validation
+    - Upper major-version bounds in backend/requirements.txt
 
-  P1 (Security, Concurrency & Reliability Hardening):
-    5. BUG-01 & BUG-06 (OrderedDict LRU + Lock + latency_ms schema + semaphore/rate limit)
-    6. BUG-05 (Fix CORS allow_origins + allow_credentials=False)
-    7. BUG-09 (Sanitize paper.url scheme in PaperCard.tsx)
-    8. BUG-12 & BUG-13 (Fix isDomainRelevant min length/acronyms + async race guard + ERROR UI)
+  [FIXED] BUG-07 through BUG-09, BUG-11 through BUG-17 (Frontend React/TS/HTML/CSS):
+    - Removed conflicting esm.sh importmap from index.html & broken @tailwind rules from index.css
+      (kept Tailwind CDN temporarily so styling works without running npm install)
+    - Fixed fallback scoring formula in utils/searchLogic.ts to graduated [54, 94] scores
+    - Fixed isDomainRelevant (minLength >= 2, added CNN/RNN/GAN/LLM/RAG/SVM/etc., removed
+      loose 4-char prefix traps)
+    - Added activeRequestIdRef & timer cleanup in App.tsx + dedicated SearchState.ERROR UI
+    - Added honest telemetry badge ("FastAPI + FAISS" vs "Offline Backup Mode")
+    - Validated paper.url via isSafeHttpUrl(), restored card text selection, updated AboutUs.tsx
+    - Aligned ArchitectureGuide.tsx with real IndexFlatIP pipeline & wired it into navbar
 
-  P2 (Hygiene, Build & Documentation Sync):
-    9. BUG-07 & BUG-08 (Bundle Tailwind locally, remove CDN/esm.sh importmap)
-   10. BUG-14, BUG-15, BUG-16, BUG-17 (Show backend vs fallback pill, remove ArchitectureGuide)
-   11. BUG-18, BUG-19 (Fix duplicate URLs in dataset & UTF-8 mojibake in CSVs)
-   12. BUG-22, BUG-23, BUG-24, BUG-25 (Sync README.md, Module 02, Module 08 & file links)
+  [FIXED] BUG-18 through BUG-21 (Dataset, Benchmark, Tests):
+    - Fixed duplicate/generic URLs on Papers #13, #23, #43/#54 and cleaned Paper #33 UTF-8
+      encoding across all 5 dataset copies (papers.json, papers.ts, 3 CSVs)
+    - Removed silent fake dense_hit=True fallback in benchmark.py & added real timer metrics
+    - Upgraded test_backend.py to verify URL uniqueness, shared calibrate_cosine_score(),
+      and real 200 OK /api/search responses
+
+  [FIXED] BUG-22 through BUG-25 (Documentation Sync):
+    - Updated README.md teammates (all 7 students), corpus counts (20/21/14), and test commands
+    - Updated Module_02 counts, Module_04-08 links/specs/team roles, and Capstone-II Final Report
+
+  [OPEN — EXTERNAL FILES ONLY] BUG-26:
+    - Apply the provided text & slide fixes manually inside your Word IEEE Paper & PowerPoint deck.
+
+  [NEXT LOCAL CHECKS TO RUN IN TERMINAL]:
+    1. cd "C:\Important Files\Work\Antigravity Folder\WiSearch-main\backend"
+       py index_builder.py
+       py -m pytest tests/test_backend.py -v
+       py benchmark.py
+    2. cd "C:\Important Files\Work\Antigravity Folder\WiSearch-main"
+       & "C:\Program Files\nodejs\npm.cmd" run build
+       git add . ; git commit -m "fix: resolve 25 full-stack security, concurrency, UI, data, and doc issues" ; git push
 ================================================================================

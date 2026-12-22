@@ -22,3 +22,10 @@ export interface ValidationResult {
   isValid: boolean;
   error?: string;
 }
+
+export interface SearchResponse {
+  papers: Paper[];
+  source: 'semantic' | 'fallback';
+  latencyMs?: number;
+  cached?: boolean;
+}

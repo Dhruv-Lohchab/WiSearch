@@ -119,7 +119,7 @@ const AboutUs: React.FC<AboutUsProps> = ({ onBack }) => {
 
       {/* Our Mission */}
       <div className="mb-24">
-        <div className="bg-[#1C1917] p-12 rounded-2xl shadow-sm text-center">
+        <div className="bg-[#1C1917] p-12 rounded-2xl border border-stone-200/10 dark:border-stone-700/60 shadow-sm text-center">
           <h2 className="text-3xl font-serif text-[#F7F5F0] mb-6">Our Mission</h2>
           <p className="text-xl text-[#D6D3D1] max-w-3xl mx-auto leading-relaxed font-light">
             We believe that the right information should be findable by anyone — not just by people who happen to use the right jargon. Knowledge shouldn't be locked behind imprecise search. Our mission is to demonstrate that smarter, meaning-aware search is not just possible — it's practical, deployable, and accessible today.
@@ -189,7 +189,7 @@ const AboutUs: React.FC<AboutUsProps> = ({ onBack }) => {
             { name: "Dhruv", roll: "2K23CSUN01080" },
             { name: "Karthik Reddy", roll: "2K23CSUN01087" },
             { name: "Raahi Singh", roll: "2K23CSUN01106" },
-            { name: "B.Siva Nandini", roll: "2K23CSUN01136" },
+            { name: "B. Siva Nandini", roll: "2K23CSUN01136" },
             { name: "Chaitanya Dhawan", roll: "2K23CSUN01139" },
             { name: "Yogeeta", roll: "2K23CSUN01192" }
           ].map((member, idx) => (
@@ -214,7 +214,7 @@ const AboutUs: React.FC<AboutUsProps> = ({ onBack }) => {
 
       {/* Footer */}
       <div className="text-center border-t border-stone-200 dark:border-stone-700/50 pt-12">
-        <p className="text-stone-500 font-medium mb-1 uppercase tracking-widest text-[11px]">B.Tech Capstone Project-I</p>
+        <p className="text-stone-500 font-medium mb-1 uppercase tracking-widest text-[11px]">B.Tech Capstone Project-II</p>
         <p className="text-stone-400 dark:text-stone-500 text-xs mb-1">Department of Computer Science and Technology</p>
         <p className="text-stone-400 dark:text-stone-500 text-xs mb-3">Manav Rachna University, Faridabad</p>
         <p className="text-stone-400 dark:text-stone-500 text-[11px] font-serif italic pb-4">Submitted under the supervision of Dr. Meena Chaudhary</p>

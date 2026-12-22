@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import os
@@ -8,6 +9,16 @@ from sentence_transformers import SentenceTransformer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s]: %(message)s")
 logger = logging.getLogger("IndexBuilder")
+
+
+def compute_dataset_hash(data_path: str) -> str:
+    """Compute the SHA-256 hex digest of the dataset file bytes."""
+    sha256 = hashlib.sha256()
+    with open(data_path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            sha256.update(chunk)
+    return sha256.hexdigest()
+
 
 def build_index():
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -26,11 +37,17 @@ def build_index():
         df = pd.DataFrame(papers)
     else:
         df = pd.read_csv(data_path)
-        
+
+    # Sanitize missing values immediately so NaN never breaks concatenation or encoding
+    df = df.fillna("")
     logger.info(f"Corpus loaded: {len(df)} papers verified.")
     
     # Structured representation: Domain & Title given deliberate structural salience
-    df['text_to_embed'] = "Title: " + df['title'] + " | Domain: " + df['domain'] + " | Abstract: " + df['abstract']
+    df['text_to_embed'] = (
+        "Title: " + df['title'].astype(str)
+        + " | Domain: " + df['domain'].astype(str)
+        + " | Abstract: " + df['abstract'].astype(str)
+    )
     
     model_name = 'all-MiniLM-L6-v2'
     logger.info(f"Loading Sentence Transformer model: {model_name}...")
@@ -50,7 +67,21 @@ def build_index():
     
     output_index_path = os.path.join(base_dir, "papers_index.faiss")
     faiss.write_index(index, output_index_path)
-    logger.info(f"FAISS index successfully serialized to: '{output_index_path}' (Total: {index.ntotal} vectors)")
+
+    meta_path = os.path.join(base_dir, "papers_index.meta.json")
+    meta = {
+        "count": int(index.ntotal),
+        "sha256": compute_dataset_hash(data_path),
+        "model": model_name,
+        "dim": int(dimension),
+    }
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+
+    logger.info(
+        f"FAISS index successfully serialized to: '{output_index_path}' "
+        f"(Total: {index.ntotal} vectors, meta: '{meta_path}')"
+    )
     return True
 
 if __name__ == "__main__":

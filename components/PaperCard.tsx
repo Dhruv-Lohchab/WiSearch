@@ -1,5 +1,6 @@
 import React from 'react';
 import { Paper } from '../types';
+import { isSafeHttpUrl } from '../utils/searchLogic';
 
 interface PaperCardProps {
   paper: Paper;
@@ -10,6 +11,11 @@ const PaperCard: React.FC<PaperCardProps> = ({ paper, rank }) => {
   const rawScore = paper.relevanceScore ?? 0;
   // Accurately display cosine similarity score between 0% and 100%
   const displayScore = Math.min(100, Math.max(0, Math.round(rawScore)));
+  const hasSafeUrl = isSafeHttpUrl(paper.url);
+  const safeHref = hasSafeUrl ? paper.url.trim() : '#';
+  const handleUnsafeClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!hasSafeUrl) e.preventDefault();
+  };
   
   return (
     <div 
@@ -37,12 +43,18 @@ const PaperCard: React.FC<PaperCardProps> = ({ paper, rank }) => {
         {/* Content */}
         <div className="mb-6 flex-grow">
           <h3 className="text-2xl font-serif text-[#1C1917] dark:text-[#F7F5F0] mb-4 leading-snug group-hover:text-[#9A3412] dark:group-hover:text-[#D6D3D1] transition-colors">
-            <a href={paper.url} target="_blank" rel="noopener noreferrer" className="focus:outline-none">
-              <span className="absolute inset-0"></span>
+            <a
+              href={safeHref}
+              target={hasSafeUrl ? '_blank' : undefined}
+              rel={hasSafeUrl ? 'noopener noreferrer' : undefined}
+              onClick={handleUnsafeClick}
+              aria-disabled={!hasSafeUrl}
+              className="hover:underline underline-offset-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#9A3412] rounded"
+            >
               {paper.title}
             </a>
           </h3>
-          <p className="text-stone-600 dark:text-stone-400 text-sm leading-relaxed line-clamp-3">
+          <p className="text-stone-600 dark:text-stone-400 text-sm leading-relaxed line-clamp-3 select-text">
             {paper.abstract}
           </p>
         </div>
@@ -58,10 +70,17 @@ const PaperCard: React.FC<PaperCardProps> = ({ paper, rank }) => {
             </span>
           </div>
           
-          <div className="flex items-center text-xs font-medium tracking-wide text-[#9A3412] dark:text-[#D6D3D1] opacity-0 transform translate-x-[-10px] group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-300">
+          <a
+            href={safeHref}
+            target={hasSafeUrl ? '_blank' : undefined}
+            rel={hasSafeUrl ? 'noopener noreferrer' : undefined}
+            onClick={handleUnsafeClick}
+            aria-disabled={!hasSafeUrl}
+            className="flex items-center text-xs font-medium tracking-wide text-[#9A3412] dark:text-[#D6D3D1] opacity-80 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all duration-300 hover:underline underline-offset-4"
+          >
             Read Paper
             <svg className="w-3 h-3 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 8l4 4m0 0l-4 4m4-4H3"></path></svg>
-          </div>
+          </a>
         </div>
       </div>
     </div>

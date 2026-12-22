@@ -105,7 +105,7 @@ For a curated corpus of 55 papers (or even 10,000 papers), `IndexFlatIP` execute
 
 Raw Cosine Similarity values range from **$-1.0$** (diametrically opposite meaning) to **$+1.0$** (identical meaning).
 
-Displaying negative decimal numbers to end-users on search cards is confusing. In [backend/main.py:130-134](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/backend/main.py#L130-L134), we apply an **Affine Calibration Transformation**:
+Displaying negative decimal numbers to end-users on search cards is confusing. In `calibrate_cosine_score()` inside [backend/main.py](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/backend/main.py), we apply an **Affine Calibration Transformation**:
 
 $$\text{Relevance Score (\%)} = \text{round}\left( \frac{\text{clamped\_cosine} + 1.0}{2.0} \times 100.0, 1 \right)$$
 

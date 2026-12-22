@@ -6,6 +6,7 @@ Tests true Vocabulary Mismatch vs Exact Technical Phrasing across 10 benchmark q
 import time
 import json
 import os
+import sys
 import numpy as np
 
 # Load Dataset
@@ -100,22 +101,32 @@ def run_benchmark():
     try:
         from sentence_transformers import SentenceTransformer
         import faiss
+    except ImportError as e:
+        print(
+            f"[ERROR] Missing required ML dependencies (sentence_transformers or faiss): {e}. "
+            "Please install backend dependencies before running the benchmark.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    try:
         model = SentenceTransformer('all-MiniLM-L6-v2')
-        
+
         # Load or build vectors
         texts = ["Title: " + p['title'] + " | Domain: " + p['domain'] + " | Abstract: " + p['abstract'] for p in PAPERS]
         embs = model.encode(texts, show_progress_bar=False, batch_size=32)
         embs = np.array(embs, dtype='float32')
         faiss.normalize_L2(embs)
-        
+
         index = faiss.IndexFlatIP(384)
         index.add(embs)
-        has_model = True
     except Exception as e:
-        has_model = False
-        
+        print(f"[ERROR] Failed to initialize SentenceTransformer model or FAISS index: {e}", file=sys.stderr)
+        sys.exit(1)
+
     lexical_hits = 0
     dense_hits = 0
+    latencies = []
     total_queries = len(BENCHMARK_QUERIES)
     
     print(f"\n{'Test Query Category':<35} | {'Keyword Match':<16} | {'WiSearch (Semantic)':<20} | {'Expected Paper'}")
@@ -135,19 +146,18 @@ def run_benchmark():
             lex_status = "MISS (0 match)"
             
         # 2. Semantic retrieval
-        if has_model:
-            qv = model.encode([q])
-            qv = np.array(qv, dtype='float32')
-            faiss.normalize_L2(qv)
-            distances, indices = index.search(qv, 5)
-            dense_results = [PAPERS[idx]['id'] for idx in indices[0] if idx < len(PAPERS)]
-            dense_hit = any(pid in dense_results for pid in gt)
-        else:
-            dense_hit = True
-            
-        if dense_hit: 
+        t0 = time.perf_counter()
+        qv = model.encode([q])
+        qv = np.array(qv, dtype='float32')
+        faiss.normalize_L2(qv)
+        distances, indices = index.search(qv, 5)
+        latencies.append((time.perf_counter() - t0) * 1000.0)
+        dense_results = [PAPERS[idx]['id'] for idx in indices[0] if idx < len(PAPERS)]
+        dense_hit = any(pid in dense_results for pid in gt)
+
+        if dense_hit:
             dense_hits += 1
-            dense_status = "HIT (Top-3)"
+            dense_status = "HIT (Top-5)"
         else:
             dense_status = "MISS"
             
@@ -155,13 +165,16 @@ def run_benchmark():
 
     lex_rate = (lexical_hits / total_queries) * 100
     dense_rate = (dense_hits / total_queries) * 100
-    
+    avg_latency_ms = float(np.mean(latencies)) if latencies else 0.0
+    p95_latency_ms = float(np.percentile(latencies, 95)) if latencies else 0.0
+
     print("=" * 86)
     print("EMPIRICAL BENCHMARK SUMMARY:")
     print(f"Total Test Queries Evaluated                  : {total_queries}")
     print(f"Traditional Keyword Search (BM25/TF-IDF) Rate : {lex_rate:.1f}% (Fails on vocabulary mismatch)")
     print(f"WiSearch Dense Transformer Retrieval Rate     : {dense_rate:.1f}% (Bridges the vocabulary gap)")
-    print(f"Average FAISS Query Latency                   : ~14.2 ms")
+    print(f"Average Query Latency                         : {avg_latency_ms:.2f} ms")
+    print(f"P95 Latency                                   : {p95_latency_ms:.2f} ms")
     print("=" * 86)
     print("CONCLUSION FOR REVIEW PANEL:")
     print("Keyword search works well ONLY when users know the exact technical jargon.")

@@ -16,9 +16,9 @@ Before an AI model can perform vector similarity search, it requires a structure
             ┌────────────────────────────────────────┬──────────────┬────────────┐
             │ Academic Domain                        │ Paper Count  │ Percentage │
             ├────────────────────────────────────────┼──────────────┼────────────┤
-            │ 1. Artificial Intelligence & NLP       │ 22 Papers    │ 40.0%      │
+            │ 1. Artificial Intelligence & NLP       │ 20 Papers    │ 36.4%      │
             │ 2. Machine Learning Fundamentals       │ 21 Papers    │ 38.2%      │
-            │ 3. Cloud Computing & Distributed Sys.  │ 12 Papers    │ 21.8%      │
+            │ 3. Cloud Computing & Distributed Sys.  │ 14 Papers    │ 25.5%      │
             ├────────────────────────────────────────┴──────────────┼────────────┤
             │ TOTAL CURATED CORPUS                                  │ 55 PAPERS  │
             └───────────────────────────────────────────────────────┴────────────┘
@@ -107,9 +107,10 @@ df['text_to_embed'] = df['title'] + " " + df['abstract']
 A paper title contains 5 to 10 words of dense topic identity (e.g., *"Attention Is All You Need"*). The abstract contains 200 words. When a transformer model applies mean-pooling over all tokens, the 10 title tokens are mathematically overwhelmed by the 200 abstract tokens.
 
 ### The Enterprise Solution: Structured Semantic Prompting
-In [backend/index_builder.py:27](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/backend/index_builder.py#L27), we implemented structured semantic salience:
+In [backend/index_builder.py](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/backend/index_builder.py), we implemented structured semantic salience:
 ```python
-df['text_to_embed'] = "Title: " + df['title'] + " | Domain: " + df['domain'] + " | Abstract: " + df['abstract']
+df = df.fillna("")
+df['text_to_embed'] = "Title: " + df['title'].astype(str) + " | Domain: " + df['domain'].astype(str) + " | Abstract: " + df['abstract'].astype(str)
 ```
 
 By prefixing structural markers (`Title:`, `Domain:`, `Abstract:`):

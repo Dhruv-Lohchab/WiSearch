@@ -321,18 +321,18 @@ Maintains the 55-paper master corpus (`data/papers.json`, CSVs, and TypeScript d
 Loads `all-MiniLM-L6-v2` (22M parameters, ~80 MB), encodes all 55 papers in batches of 32 into 384-D vectors, applies $L_2$-normalization, constructs an exact `IndexFlatIP` index, and writes `papers_index.faiss` to disk for instant restarts.
 
 ### 4.2.3 Module 3: Asynchronous FastAPI Microservice (`backend/main.py`)
-Provides three REST endpoints:
+Provides three REST endpoints via FastAPI `lifespan` management:
 * `GET /api/health` — Reports server readiness, uptime, model load state, and corpus size.
 * `GET /api/stats` — Exposes model name, dimensions (`384`), index type (`IndexFlatIP`), and cache count.
-* `GET /api/search` — Performs validated, non-blocking search (`asyncio.to_thread`), cosine-to-percentage score calibration, and in-memory caching (capped at 200 entries).
+* `GET /api/search` — Performs validated, non-blocking search (`asyncio.to_thread` bounded by a concurrency semaphore), cosine-to-percentage score calibration (`calibrate_cosine_score`), and thread-safe `OrderedDict` LRU caching (up to 200 entries) with consistent `latency_ms` reporting.
 
-It also includes safe input limits (query 2–400 chars, `top_k` 1–50) and automatic index generation if `papers_index.faiss` is missing on startup.
+It enforces strict safety guards—trimmed query bounds (2–400 chars), `top_k` bounds (1–50), per-IP rate limiting (60 requests/min), restricted trusted CORS origins, `NaN` sanitization, and SHA-256 parity checks that automatically rebuild `papers_index.faiss` if missing or out of sync on startup.
 
 ### 4.2.4 Module 4: React Frontend & Resilient Client (`App.tsx`, `components/`, `utils/searchLogic.ts`)
 Delivers a clean, minimal search interface with:
-* Input length cap (`maxLength=300`) and whole-word domain relevance check (`isDomainRelevant`).
-* A 2.5-second request timeout that smoothly activates an in-browser backup search when the backend is unavailable.
-* Clear `PaperCard` layouts displaying domain badge, year, calibrated match percentage, authors, summary excerpt, and safe external links (`rel="noopener noreferrer"`).
+* Trimmed input limits (`maxLength=400`, matching backend) and whole-word/acronym domain validation (`isDomainRelevant`, supporting 2+ character terms like `AI`, `ML`, `CNN`, `RAG`, `SVM`).
+* Request cancellation guards preventing race conditions, dedicated `SearchState.ERROR` UI feedback, and a 2.5-second request timeout that switches smoothly to an in-browser backup search when offline—clearly badging `"FastAPI + FAISS"` vs. `"Offline Backup Mode"`.
+* Clear `PaperCard` layouts displaying domain badge, year, calibrated match percentage, authors, selectable abstract text, and protocol-verified external links (`isSafeHttpUrl` + `rel="noopener noreferrer"`), plus an interactive **Architecture** view.
 * Persistent light/dark theme preference (`localStorage`) and once-per-session intro screen (`sessionStorage`).
 
 ### 4.2.5 Module 5: Automated Testing & Benchmark Suite (`backend/tests/test_backend.py`, `backend/benchmark.py`)
@@ -460,7 +460,7 @@ WiSearch demonstrates that solving the vocabulary mismatch problem in academic s
 * **Static Corpus Size:** The current dataset is limited to **55 curated papers** without live web crawling or automatic updates from publishers.
 * **English-Only Understanding:** The `all-MiniLM-L6-v2` model only understands English queries and does not natively support regional languages.
 * **Broad or Ambiguous Queries:** Very short phrases with multiple meanings (such as *"tree search"*) can return papers from different topics unless filtered carefully.
-* **Development-Level CORS Setting:** The backend currently allows requests from any origin (`*`) for easy local demos; this should be restricted to the official domain before public deployment.
+* **Single-Host Local Deployment (`localhost`):** The backend restricts CORS to explicit trusted localhost origins for local evaluation; hosting publicly requires configuring `FRONTEND_ORIGIN` and HTTPS termination.
 
 ## 7.3 Future Scope
 * **Live Paper Ingestion & Scalable Indexing:** Connect automated pipelines to arXiv/IEEE APIs and upgrade from `IndexFlatIP` to **FAISS `IndexIVFFlat`** once the corpus grows into thousands of papers.

@@ -1,12 +1,21 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Paper, SearchState } from './types';
-import { simulateVectorSearch, validateDataset } from './utils/searchLogic';
+import { Paper, SearchResponse, SearchState } from './types';
+import { isDomainRelevant, simulateVectorSearch, validateDataset } from './utils/searchLogic';
 import SearchBar from './components/SearchBar';
 import PaperCard from './components/PaperCard';
 import IntroAnimation from './components/IntroAnimation';
 import AboutUs from './components/AboutUs';
+import ArchitectureGuide from './components/ArchitectureGuide';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Moon, Sun } from 'lucide-react';
+
+type ActiveView = 'search' | 'about' | 'architecture';
+
+interface SearchTelemetry {
+  source: SearchResponse['source'];
+  latencyMs?: number;
+  cached?: boolean;
+}
 
 const App: React.FC = () => {
   const [showIntro, setShowIntro] = useState<boolean>(() => {
@@ -16,9 +25,10 @@ const App: React.FC = () => {
     return true;
   });
 
-  const [showAbout, setShowAbout] = useState(false);
+  const [activeView, setActiveView] = useState<ActiveView>('search');
   const [searchState, setSearchState] = useState<SearchState>(SearchState.IDLE);
   const [results, setResults] = useState<Paper[]>([]);
+  const [telemetry, setTelemetry] = useState<SearchTelemetry | null>(null);
   const [lastQuery, setLastQuery] = useState('');
   const [progress, setProgress] = useState(0);
   const [systemError, setSystemError] = useState<string | null>(null);
@@ -32,7 +42,20 @@ const App: React.FC = () => {
     return 'light';
   });
 
-  const searchTimerRef = useRef<any>(null);
+  const searchTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const resultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeRequestIdRef = useRef(0);
+
+  const clearPendingTimers = () => {
+    if (searchTimerRef.current) {
+      clearInterval(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    if (resultTimerRef.current) {
+      clearTimeout(resultTimerRef.current);
+      resultTimerRef.current = null;
+    }
+  };
 
   // Sync theme to HTML root and persist
   useEffect(() => {
@@ -45,10 +68,11 @@ const App: React.FC = () => {
     localStorage.setItem('wisearch_theme', theme);
   }, [theme]);
 
-  // Clean timer on unmount
+  // Clean timers and invalidate in-flight requests on unmount
   useEffect(() => {
     return () => {
-      if (searchTimerRef.current) clearInterval(searchTimerRef.current);
+      activeRequestIdRef.current += 1;
+      clearPendingTimers();
     };
   }, []);
 
@@ -56,16 +80,20 @@ const App: React.FC = () => {
     setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  useEffect(() => {
-    const initSystem = async () => {
-      try {
-        const validation = validateDataset();
-        if (!validation.isValid) throw new Error(validation.error || "Dataset validation failed");
-      } catch (err: any) {
-        setSystemError(err.message);
+  const runSystemInit = () => {
+    try {
+      const validation = validateDataset();
+      if (!validation.isValid) {
+        throw new Error(validation.error || "Dataset validation failed");
       }
-    };
-    initSystem();
+      setSystemError(null);
+    } catch (err: any) {
+      setSystemError(err?.message || "Dataset validation failed");
+    }
+  };
+
+  useEffect(() => {
+    runSystemInit();
   }, []);
 
   const handleIntroComplete = () => {
@@ -73,49 +101,68 @@ const App: React.FC = () => {
     sessionStorage.setItem('wisearch_intro_seen', 'true');
   };
 
-  const handleSearch = async (query: string) => {
+  const handleClearSearch = () => {
+    activeRequestIdRef.current += 1;
+    clearPendingTimers();
+    setSearchState(SearchState.IDLE);
+    setResults([]);
+    setTelemetry(null);
+    setLastQuery('');
+    setProgress(0);
+  };
+
+  const handleSearch = async (rawQuery: string) => {
     if (systemError) return;
-    if (searchTimerRef.current) clearInterval(searchTimerRef.current);
+    const query = rawQuery.trim();
+    if (!query) {
+      handleClearSearch();
+      return;
+    }
+
+    const requestId = ++activeRequestIdRef.current;
+    clearPendingTimers();
 
     setLastQuery(query);
     setSearchState(SearchState.SEARCHING);
     setResults([]);
+    setTelemetry(null);
     setProgress(0);
 
     searchTimerRef.current = setInterval(() => {
       setProgress(prev => (prev >= 95 ? 95 : prev + Math.random() * 15));
     }, 80);
 
-    // Initial domain validation
-    const { isDomainRelevant } = await import('./utils/searchLogic');
     if (!isDomainRelevant(query)) {
-      clearInterval(searchTimerRef.current);
+      clearPendingTimers();
       setProgress(100);
-      setTimeout(() => {
+      resultTimerRef.current = setTimeout(() => {
+        if (activeRequestIdRef.current !== requestId) return;
         setSearchState(SearchState.INVALID_QUERY);
       }, 300);
       return;
     }
 
     try {
-      const searchResults = await simulateVectorSearch(query);
-      clearInterval(searchTimerRef.current);
+      const response = await simulateVectorSearch(query);
+      if (activeRequestIdRef.current !== requestId) return;
+
+      clearPendingTimers();
       setProgress(100);
-      setTimeout(() => {
-        setResults(searchResults);
-        setSearchState(searchResults.length > 0 ? SearchState.RESULTS : SearchState.NO_RESULTS);
+      resultTimerRef.current = setTimeout(() => {
+        if (activeRequestIdRef.current !== requestId) return;
+        setResults(response.papers);
+        setTelemetry({
+          source: response.source,
+          latencyMs: response.latencyMs,
+          cached: response.cached,
+        });
+        setSearchState(response.papers.length > 0 ? SearchState.RESULTS : SearchState.NO_RESULTS);
       }, 300);
     } catch (error) {
-      clearInterval(searchTimerRef.current);
+      if (activeRequestIdRef.current !== requestId) return;
+      clearPendingTimers();
       setSearchState(SearchState.ERROR);
     }
-  };
-
-  const handleClearSearch = () => {
-    setSearchState(SearchState.IDLE);
-    setResults([]);
-    setLastQuery('');
-    setProgress(0);
   };
 
   if (systemError) {
@@ -127,6 +174,13 @@ const App: React.FC = () => {
           </div>
           <h2 className="text-2xl font-bold dark:text-white text-zinc-900 mb-2">System Error</h2>
           <p className="dark:text-zinc-400 text-zinc-600 mb-6">{systemError}</p>
+          <button
+            type="button"
+            onClick={runSystemInit}
+            className="px-5 py-2.5 rounded-full bg-[#1C1917] dark:bg-[#F7F5F0] text-[#F7F5F0] dark:text-[#1C1917] text-sm font-medium hover:bg-[#9A3412] dark:hover:bg-[#D6D3D1] transition-colors"
+          >
+            Retry
+          </button>
         </div>
       </div>
     );
@@ -150,12 +204,13 @@ const App: React.FC = () => {
           {/* Navbar */}
           <nav className="fixed w-full z-50 top-0 left-0 px-6 py-6 pointer-events-none">
             <div className="max-w-7xl mx-auto flex justify-between items-center pointer-events-auto">
-              <div 
+              <button
+                type="button"
                 className="flex items-center gap-3 glass px-4 py-2 rounded-full cursor-pointer hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                onClick={() => setShowAbout(false)}
+                onClick={() => setActiveView('search')}
               >
                 <span className="font-semibold dark:text-white text-zinc-900 tracking-tight text-sm">WiSearch</span>
-              </div>
+              </button>
               
               <div className="flex gap-3 items-center">
                 <button 
@@ -165,9 +220,25 @@ const App: React.FC = () => {
                 >
                   {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView(activeView === 'architecture' ? 'search' : 'architecture')}
+                  className={`glass px-4 py-2 rounded-full flex items-center gap-2 transition-colors text-sm font-medium ${
+                    activeView === 'architecture'
+                      ? 'bg-[#1C1917] text-[#F7F5F0] dark:bg-[#F7F5F0] dark:text-[#1C1917]'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                >
+                  Architecture
+                </button>
                 <button 
-                  onClick={() => setShowAbout(!showAbout)}
-                  className="glass px-4 py-2 rounded-full flex items-center gap-2 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white"
+                  type="button"
+                  onClick={() => setActiveView(activeView === 'about' ? 'search' : 'about')}
+                  className={`glass px-4 py-2 rounded-full flex items-center gap-2 transition-colors text-sm font-medium ${
+                    activeView === 'about'
+                      ? 'bg-[#1C1917] text-[#F7F5F0] dark:bg-[#F7F5F0] dark:text-[#1C1917]'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
                 >
                   About Us
                 </button>
@@ -177,8 +248,10 @@ const App: React.FC = () => {
 
           {/* Main Content */}
           <AnimatePresence mode="wait">
-            {showAbout ? (
-              <AboutUs key="about" onBack={() => setShowAbout(false)} />
+            {activeView === 'about' ? (
+              <AboutUs key="about" onBack={() => setActiveView('search')} />
+            ) : activeView === 'architecture' ? (
+              <ArchitectureGuide key="architecture" onBack={() => setActiveView('search')} />
             ) : (
               <motion.main 
                 key="search"
@@ -209,7 +282,12 @@ const App: React.FC = () => {
                       onClear={handleClearSearch}
                       isSearching={searchState === SearchState.SEARCHING} 
                       progress={progress}
-                      hasResults={searchState === SearchState.RESULTS || searchState === SearchState.NO_RESULTS}
+                      hasResults={
+                        searchState === SearchState.RESULTS ||
+                        searchState === SearchState.NO_RESULTS ||
+                        searchState === SearchState.INVALID_QUERY ||
+                        searchState === SearchState.ERROR
+                      }
                     />
                   </div>
                 </div>
@@ -230,6 +308,25 @@ const App: React.FC = () => {
                     </div>
                   )}
 
+                  {searchState === SearchState.ERROR && (
+                    <div className="text-center py-24 animate-fade-in">
+                      <div className="w-16 h-16 dark:bg-red-900/20 bg-red-100 text-red-500 rounded-full flex items-center justify-center mx-auto mb-6">
+                        <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 9v2m0 4h.01M5.07 19h13.86c1.54 0 2.5-1.67 1.73-3L13.73 4c-.77-1.33-2.69-1.33-3.46 0L3.34 16c-.77 1.33.19 3 1.73 3z"></path></svg>
+                      </div>
+                      <h3 className="text-2xl font-medium dark:text-white text-zinc-900 mb-3">Search Failed</h3>
+                      <p className="dark:text-zinc-400 text-zinc-600 max-w-lg mx-auto leading-relaxed mb-6">
+                        Something went wrong while retrieving results. Please try your search again.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => (lastQuery ? handleSearch(lastQuery) : handleClearSearch())}
+                        className="px-5 py-2.5 rounded-full bg-[#1C1917] dark:bg-[#F7F5F0] text-[#F7F5F0] dark:text-[#1C1917] text-sm font-medium hover:bg-[#9A3412] dark:hover:bg-[#D6D3D1] transition-colors"
+                      >
+                        Try Again
+                      </button>
+                    </div>
+                  )}
+
                   {searchState === SearchState.NO_RESULTS && (
                     <div className="text-center py-24 animate-fade-in">
                       <h3 className="text-xl font-medium dark:text-white text-zinc-900 mb-2">No matches found</h3>
@@ -239,13 +336,29 @@ const App: React.FC = () => {
 
                   {searchState === SearchState.RESULTS && (
                     <div className="animate-slide-up">
-                      <div className="flex items-center justify-between mb-8 px-2 transition-colors duration-300">
+                      <div className="flex flex-wrap items-center justify-between gap-4 mb-8 px-2 transition-colors duration-300">
                         <div>
                            <h2 className="text-lg font-semibold dark:text-white text-zinc-900">Results</h2>
-                           <p className="text-sm dark:text-zinc-400 text-zinc-500">Hybrid match for "<span className="text-orange-500 dark:text-orange-400">{lastQuery}</span>"</p>
+                           <p className="text-sm dark:text-zinc-400 text-zinc-500">
+                             {telemetry?.source === 'semantic' ? 'Semantic FAISS match for' : 'Offline backup match for'} &ldquo;
+                             <span className="text-[#9A3412] dark:text-orange-400">{lastQuery}</span>&rdquo;
+                           </p>
                         </div>
-                        <div className="text-xs font-mono dark:text-zinc-400 text-zinc-600 dark:bg-white/5 bg-black/5 px-3 py-1 rounded-full border dark:border-white/10 border-black/10">
-                          {results.length} papers
+                        <div className="flex flex-wrap items-center gap-2">
+                          {telemetry?.source === 'semantic' ? (
+                            <span className="text-xs font-mono text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
+                              {telemetry.cached
+                                ? 'FastAPI + FAISS • Cached'
+                                : `FastAPI + FAISS • ${telemetry.latencyMs !== undefined ? `${telemetry.latencyMs} ms` : 'Live'}`}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-mono text-amber-700 dark:text-amber-300 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20">
+                              Backend Offline • Browser Fallback
+                            </span>
+                          )}
+                          <div className="text-xs font-mono dark:text-zinc-400 text-zinc-600 dark:bg-white/5 bg-black/5 px-3 py-1 rounded-full border dark:border-white/10 border-black/10">
+                            {results.length} papers
+                          </div>
                         </div>
                       </div>
                       

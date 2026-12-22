@@ -8,7 +8,7 @@
 
 ## 7.1 Automated Regression Testing (`test_backend.py`)
 
-In software engineering, you cannot claim a system works simply because it ran once on your machine. WiSearch includes an **automated test suite** located in [backend/tests/test_backend.py](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/backend/tests/test_backend.py), executed using `pytest`.
+In software engineering, you cannot claim a system works simply because it ran once on your machine. WiSearch includes an **automated test suite** located in [backend/tests/test_backend.py](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/backend/tests/test_backend.py), executed using `pytest`.
 
 ```powershell
 # Command to execute tests:
@@ -22,8 +22,8 @@ The test suite executes **4 comprehensive test fixtures**:
                        
    [Test 1: test_dataset_integrity]
      • Asserts dataset exists and contains exactly 55 papers.
-     • Validates that no title, abstract, or domain is empty or null.
-     • Asserts that 'year' is a valid 4-digit integer and 'url' starts with http/https.
+     • Validates that no title, abstract, or domain is empty or null, and no CSV mojibake exists.
+     • Asserts 'year' is a valid integer and all 55 'url' values are unique http/https links.
                     │
                     ▼
    [Test 2: test_embedding_normalization_contract]
@@ -33,16 +33,16 @@ The test suite executes **4 comprehensive test fixtures**:
                     │
                     ▼
    [Test 3: test_score_calibration]
-     • Tests the mathematical score transformation function.
-     • Asserts: Identical vectors (cos θ = 1.0) ──► Exactly 100.0% score.
-     • Asserts: Orthogonal vectors (cos θ = 0.0) ──► Exactly 50.0% score.
+     • Directly tests calibrate_cosine_score() from backend/main.py.
+     • Asserts: Identical/overshoot vectors (cos θ >= 1.0) ──► Exactly 100.0% score.
+     • Asserts: Orthogonal (0.0) ──► 50.0%, and Inverse (-1.0) ──► 0.0%.
                     │
                     ▼
    [Test 4: test_fastapi_contracts]
      • Spins up a live in-memory FastAPI TestClient.
-     • Verifies GET /api/health returns 200 OK and uptime telemetry.
-     • Tests security boundary rejection: Queries < 2 chars return HTTP 422.
-     • Tests out-of-bounds protection: Requests with top_k > 50 return HTTP 422.
+     • Verifies GET /api/health returns 200 OK and GET /api/stats reports 55 docs & 384 dim.
+     • Verifies GET /api/search returns 200 OK with valid results, scores, and latency_ms on both cold and cached hits.
+     • Verifies whitespace/short queries (< 2 chars) and top_k > 50 return HTTP 422.
 ```
 
 ### Why This Guarantees Marks in Parameter 1
@@ -52,7 +52,7 @@ University Capstone Rubric Parameter 1 allocates **10 Marks** for *"Coding / Sim
 
 ## 7.2 The Empirical Benchmark Engine (`benchmark.py`)
 
-To prove that WiSearch fundamentally outperforms traditional keyword search, we built an automated benchmark script in [backend/benchmark.py](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/backend/benchmark.py).
+To prove that WiSearch fundamentally outperforms traditional keyword search, we built an automated benchmark script in [backend/benchmark.py](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/backend/benchmark.py). It fails fast if required ML libraries are unavailable and measures real per-query elapsed latency (`mean` and `P95`) using `time.perf_counter()`.
 
 ```powershell
 # Command to execute benchmark:

@@ -1,93 +1,129 @@
 import React from 'react';
+import { motion } from 'framer-motion';
+import { ArrowLeft } from 'lucide-react';
 
-const ArchitectureGuide: React.FC = () => {
+interface ArchitectureGuideProps {
+  onBack?: () => void;
+}
+
+const ArchitectureGuide: React.FC<ArchitectureGuideProps> = ({ onBack }) => {
   return (
-    <div className="max-w-4xl mx-auto p-6 animate-fade-in">
-      <div className="bg-white rounded-2xl shadow-xl overflow-hidden border border-slate-200">
-        <div className="bg-slate-900 p-8 text-white">
-          <h2 className="text-3xl font-bold mb-2">Phase 2: The Embedding Pipeline</h2>
-          <p className="text-slate-300">How we turn text into math (Vectors)</p>
+    <motion.div
+      className="min-h-screen pt-32 pb-20 px-6 max-w-4xl mx-auto"
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -20 }}
+      transition={{ duration: 0.5 }}
+    >
+      {onBack && (
+        <button
+          onClick={onBack}
+          className="group flex items-center gap-2 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white mb-12 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
+          <span>Back to Search</span>
+        </button>
+      )}
+
+      <div className="bg-white dark:bg-[#292524] rounded-2xl shadow-xl overflow-hidden border border-stone-200 dark:border-stone-700/50">
+        <div className="bg-[#1C1917] p-8 text-[#F7F5F0] border-b border-stone-200/10 dark:border-stone-700/60">
+          <p className="text-xs uppercase tracking-widest text-[#D6D3D1] mb-2">System Architecture</p>
+          <h2 className="text-3xl font-serif font-medium mb-2">Embedding &amp; FAISS Retrieval Pipeline</h2>
+          <p className="text-stone-300 font-light">How WiSearch converts curated papers into L2-normalized dense vectors</p>
         </div>
-        
-        <div className="p-8">
-          <div className="mb-10">
-            <h3 className="text-xl font-bold text-slate-800 mb-4 flex items-center">
-              <span className="bg-blue-100 text-blue-600 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">1</span>
+
+        <div className="p-8 space-y-10">
+          <div>
+            <h3 className="text-xl font-serif text-[#1C1917] dark:text-[#F7F5F0] mb-4 flex items-center">
+              <span className="bg-stone-100 dark:bg-stone-800 text-[#9A3412] dark:text-[#D6D3D1] border border-stone-200 dark:border-stone-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm font-mono">1</span>
               The Concept: Vector Embeddings
             </h3>
-            <p className="text-slate-600 leading-relaxed mb-4">
-              Computers don't understand English. To compare "Dog" and "Puppy", we need to convert them into numbers.
-              A <strong>Vector Embedding</strong> is a list of numbers (e.g., [0.1, -0.5, 0.8...]) that represents the <em>meaning</em> of a sentence.
+            <p className="text-stone-600 dark:text-stone-400 leading-relaxed mb-4 font-light">
+              Computers don&apos;t understand English directly. To match queries like &ldquo;teaching machines to recognize images&rdquo; with papers on visual recognition, we encode sentences into dense numerical vectors that capture semantic meaning.
             </p>
-            <div className="bg-slate-50 rounded-lg p-4 border border-slate-200 font-mono text-sm text-slate-600 mb-4">
-              Query: "Neural Networks" <br/>
-              Vector: [0.041, -0.021, 0.943, ... 381 more numbers]
+            <div className="bg-stone-50 dark:bg-stone-900/70 rounded-lg p-4 border border-stone-200 dark:border-stone-700/60 font-mono text-sm text-stone-700 dark:text-stone-300 mb-4">
+              Query: &quot;Neural Networks&quot; <br />
+              Vector: [0.041, -0.021, 0.943, ... 381 more dimensions]
             </div>
-            <p className="text-slate-600 leading-relaxed">
-              <strong>Why all-MiniLM-L6-v2?</strong> It's a "Sentence Transformer". Unlike standard BERT (which gives embeddings for every word), this model is trained specifically to create a single high-quality vector for a whole sentence. It is fast (Mini) and accurate enough for our 55 papers.
+            <p className="text-stone-600 dark:text-stone-400 leading-relaxed font-light">
+              <strong className="text-[#1C1917] dark:text-[#F7F5F0] font-medium">Why all-MiniLM-L6-v2?</strong> It is a lightweight Sentence Transformer that maps structured paper text into a 384-dimensional dense vector space, balancing semantic recall and low CPU latency across our 55-paper corpus.
             </p>
           </div>
 
-          <div className="mb-10">
-             <h3 className="text-xl font-bold text-slate-800 mb-4 flex items-center">
-              <span className="bg-blue-100 text-blue-600 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">2</span>
-              Phase 2 Code: Generating Embeddings
+          <div>
+            <h3 className="text-xl font-serif text-[#1C1917] dark:text-[#F7F5F0] mb-4 flex items-center">
+              <span className="bg-stone-100 dark:bg-stone-800 text-[#9A3412] dark:text-[#D6D3D1] border border-stone-200 dark:border-stone-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm font-mono">2</span>
+              Indexing Pipeline: <code className="ml-2 text-base font-mono text-[#9A3412] dark:text-[#D6D3D1]">backend/index_builder.py</code>
             </h3>
-            <p className="text-sm text-slate-500 mb-2">This is the exact Python code logic used to prepare the data:</p>
-            <div className="bg-slate-900 rounded-lg overflow-hidden">
-              <div className="flex items-center px-4 py-2 bg-slate-800 border-b border-slate-700">
-                <div className="w-3 h-3 rounded-full bg-red-500 mr-2"></div>
-                <div className="w-3 h-3 rounded-full bg-yellow-500 mr-2"></div>
-                <div className="w-3 h-3 rounded-full bg-green-500"></div>
-                <span className="ml-4 text-xs text-slate-400 font-mono">pipeline.py</span>
+            <p className="text-sm text-stone-500 dark:text-stone-400 mb-3">
+              Exact Python pipeline used to construct and serialize the FAISS index from <code className="font-mono">data/papers.json</code> (with CSV fallback):
+            </p>
+            <div className="bg-[#1C1917] rounded-lg overflow-hidden border border-stone-800">
+              <div className="flex items-center px-4 py-2 bg-stone-900 border-b border-stone-800">
+                <div className="w-3 h-3 rounded-full bg-red-500/80 mr-2"></div>
+                <div className="w-3 h-3 rounded-full bg-yellow-500/80 mr-2"></div>
+                <div className="w-3 h-3 rounded-full bg-green-500/80 mr-2"></div>
+                <span className="ml-3 text-xs text-stone-400 font-mono">backend/index_builder.py</span>
               </div>
-              <pre className="p-4 text-sm font-mono text-blue-100 overflow-x-auto">
-{`from sentence_transformers import SentenceTransformer
-import pandas as pd
+              <pre className="p-4 text-sm font-mono text-stone-200 overflow-x-auto leading-relaxed">
+{`import json
+import faiss
 import numpy as np
+import pandas as pd
+from sentence_transformers import SentenceTransformer
 
-# 1. Load the Data
-df = pd.read_csv("research_papers.csv")
-# We combine Title + Abstract to get the most "signal" for the vector
-df['text_to_embed'] = df['title'] + " " + df['abstract']
+# 1. Load canonical dataset (data/papers.json or research_papers.csv)
+with open("../data/papers.json", "r", encoding="utf-8") as f:
+    df = pd.DataFrame(json.load(f))
 
-# 2. Load the Model
-# all-MiniLM-L6-v2 maps sentences to a 384 dimensional dense vector space
-model = SentenceTransformer('all-MiniLM-L6-v2')
+# 2. Structured representation combining Title, Domain, and Abstract
+df["text_to_embed"] = (
+    "Title: " + df["title"].fillna("")
+    + " | Domain: " + df["domain"].fillna("")
+    + " | Abstract: " + df["abstract"].fillna("")
+)
 
-# 3. Generate Embeddings
-# This creates a matrix of size (55, 384)
-embeddings = model.encode(df['text_to_embed'].tolist())
+# 3. Generate 384-dimensional dense embeddings
+model = SentenceTransformer("all-MiniLM-L6-v2")
+embeddings = model.encode(
+    df["text_to_embed"].tolist(),
+    show_progress_bar=False,
+    batch_size=32
+)
+embeddings = np.array(embeddings, dtype="float32")
 
-# 4. Save for Phase 3 (FAISS)
-np.save("paper_embeddings.npy", embeddings)`}
+# 4. L2-normalize vectors & build exact Cosine Similarity index
+faiss.normalize_L2(embeddings)
+dimension = embeddings.shape[1]
+index = faiss.IndexFlatIP(dimension)
+index.add(embeddings)
+
+# 5. Serialize index for FastAPI runtime
+faiss.write_index(index, "papers_index.faiss")`}
               </pre>
             </div>
-            <div className="mt-4 p-4 bg-stone-50 dark:bg-stone-800/50 border-l-4 border-[#9A3412] text-stone-700 dark:text-stone-300 text-sm">
-              <strong>Architectural Rationale:</strong> "We combine structured Title, Domain, and Abstract to maximize topic salience while preserving contextual semantic signals across dense representations."
+            <div className="mt-4 p-4 bg-stone-50 dark:bg-stone-800/60 border-l-4 border-[#9A3412] text-stone-700 dark:text-stone-300 text-sm rounded-r-lg">
+              <strong>Architectural Rationale:</strong> Combining structured Title, Domain, and Abstract maximizes topic salience while preserving contextual semantic signals across dense 384-d representations.
             </div>
           </div>
 
           <div>
-            <h3 className="text-xl font-bold text-slate-800 mb-4 flex items-center">
-              <span className="bg-blue-100 text-blue-600 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm">3</span>
-              Phase 3: FAISS Vector Indexing
+            <h3 className="text-xl font-serif text-[#1C1917] dark:text-[#F7F5F0] mb-4 flex items-center">
+              <span className="bg-stone-100 dark:bg-stone-800 text-[#9A3412] dark:text-[#D6D3D1] border border-stone-200 dark:border-stone-700 w-8 h-8 rounded-full flex items-center justify-center mr-3 text-sm font-mono">3</span>
+              Query-Time Similarity Scoring
             </h3>
-            <p className="text-slate-600 leading-relaxed mb-4">
-              We utilize <strong>IndexFlatIP</strong> over L2-normalized dense embeddings to compute exact Cosine Similarity with SIMD hardware acceleration.
+            <p className="text-stone-600 dark:text-stone-400 leading-relaxed mb-4 font-light">
+              At query time, FastAPI encodes the user&apos;s query in a threadpool, applies <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800">faiss.normalize_L2</code>, and queries <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800">IndexFlatIP</code> for exact inner-product (cosine) similarity. If the FastAPI server is unreachable, the frontend transparently switches to an offline browser fallback.
             </p>
-             <pre className="bg-slate-100 p-4 rounded text-sm text-slate-700 font-mono">
-{`import faiss
-dimension = 384
-faiss.normalize_L2(embeddings)
-index = faiss.IndexFlatIP(dimension) 
-index.add(embeddings) # Exact Cosine Similarity index`}
-             </pre>
+            <pre className="bg-stone-50 dark:bg-stone-900/70 p-4 rounded-lg border border-stone-200 dark:border-stone-700/60 text-sm text-stone-700 dark:text-stone-300 font-mono overflow-x-auto">
+{`faiss.normalize_L2(query_vector)
+distances, indices = index.search(query_vector, effective_k)
+# Maps cosine [-1.0, 1.0] -> calibrated [0.0%, 100.0%]`}
+            </pre>
           </div>
-
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 };
 

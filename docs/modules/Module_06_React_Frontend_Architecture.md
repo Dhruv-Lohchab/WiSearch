@@ -20,7 +20,7 @@ WiSearch adopted a **human-centered, editorial design philosophy**:
 
 ## 6.2 The Frontend Finite State Machine
 
-In [App.tsx:14-16](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/App.tsx#L14-L16), the entire UI lifecycle is modeled as a formal **Finite State Machine (FSM)** governed by the `SearchState` enum:
+In [App.tsx](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/App.tsx), the entire UI lifecycle is modeled as a formal **Finite State Machine (FSM)** governed by the `SearchState` enum, protected by a monotonic `activeRequestIdRef` to eliminate stale-promise race conditions when users clear or re-submit searches:
 
 ```
                             FRONTEND SEARCH STATE MACHINE
@@ -50,56 +50,28 @@ In [App.tsx:14-16](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main
 3. **`RESULTS`:** Search results mount smoothly with staggered entry animations (`animationDelay: rank * 100ms`).
 4. **`INVALID_QUERY`:** Triggered when the domain filter intercepts queries unrelated to computer science. Displays a friendly guidance card.
 5. **`NO_RESULTS`:** Displayed if no relevant literature passes threshold scoring.
-6. **`ERROR`:** Gracefully catches network or backend exceptions without crashing the React virtual DOM.
+6. **`ERROR`:** Renders a dedicated error message and recovery action whenever an unexpected runtime exception occurs, plus a `Retry` option on startup validation errors.
 
 ---
 
 ## 6.3 Domain Relevance Filter (`isDomainRelevant`)
 
-In [utils/searchLogic.ts:42-75](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/utils/searchLogic.ts#L42-L75), we implemented an intelligent client-side domain validation layer.
+In [utils/searchLogic.ts](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/utils/searchLogic.ts), we implemented an intelligent client-side domain validation layer aligned with the backend (`minLength >= 2`, `maxLength = 400`).
 
 ### Why Filter Queries on the Client?
 Neural vector inference requires CPU/GPU resources. If users type nonsensical or irrelevant queries (e.g., *"how to bake a chocolate cake"* or *"where is Paris"*), processing them through Sentence Transformers wastes computing power.
 
-### The Algorithm
-```typescript
-export const isDomainRelevant = (query: string): boolean => {
-  const lowerQuery = query.toLowerCase().trim();
-  if (lowerQuery.length < 3) return false;
-
-  // 1. Curated vocabulary of foundational CS concepts
-  const validConcepts = new Set([
-    "ai", "ml", "artificial", "intelligence", "machine", "learning", "deep", "neural", 
-    "network", "networks", "nlp", "bert", "transformer", "transformers", "vision", "image", 
-    "cloud", "data", "scale", "server", "distributed", "model", "language", "understand", 
-    "computer", "teach", "learn", "algorithm", "search", "retrieval", "semantic", "vector", 
-    "faiss", "database", "graph", "residual", "attention", "dropout", "optimization", "adam"
-  ]);
-
-  // 2. Filter out common English stop-words ("the", "to", "on", "at", "in")
-  const stopWords = new Set(["the", "and", "for", "with", "that", "this", "from", "how", "what", "why"]);
-  const queryWords = lowerQuery.split(/[\s,?!;:]+/).filter(w => !stopWords.has(w));
-
-  // 3. Fast exact set lookup & prefix expansion
-  for (const word of queryWords) {
-    if (validConcepts.has(word)) return true;
-    if (word.length >= 4) {
-      for (const concept of validConcepts) {
-        if (word.startsWith(concept) || concept.startsWith(word)) return true;
-      }
-    }
-  }
-  return false;
-};
-```
-* **Stop-Word Filtering:** Prevents 2-letter prepositions (`"to"` in `"vector"`, `"on"` in `"vision"`) from causing false positives.
-* **Instant Feedback:** Invalid queries are rejected in **under 1 millisecond** directly in the browser, showing the user what topics the engine specializes in.
+### Key Rules
+* **Minimum 2-Character Support:** Queries like `"ai"` and `"ml"` pass directly, matching the backend `min_length=2` contract.
+* **Core CS Acronyms Included:** Technical shorthand present in our corpus (`cnn`, `rnn`, `gan`, `llm`, `rag`, `svm`, `lstm`, `ppo`, `rl`) is recognized accurately.
+* **Safe Word & Morphological Matching:** Eliminates arbitrary 4-character prefix false positives while matching legitimate plurals, verb tenses, and exact paper titles/abstract terms.
+* **Instant Feedback & Honest Telemetry:** Invalid queries are rejected in **under 1 millisecond**, and result headers clearly indicate whether results came from **`FastAPI + FAISS`** (with measured latency) or **`Offline Backup Mode`**.
 
 ---
 
-## 6.4 Dynamic Score Rendering (`PaperCard.tsx`)
+## 6.4 Dynamic Score & Safe Link Rendering (`PaperCard.tsx`)
 
-In [components/PaperCard.tsx:10-12](file:///c:/Important%20Files/Work/WiSearch-main/WiSearch-main/components/PaperCard.tsx#L10-L12), each returned paper renders a dedicated relevance badge:
+In [components/PaperCard.tsx](file:///c:/Important%20Files/Work/Antigravity%20Folder/WiSearch-main/components/PaperCard.tsx), each returned paper renders a calibrated relevance badge and validates `paper.url` via `isSafeHttpUrl()` (`http:` / `https:` protocol allowlist) before rendering clickable links, while allowing users to freely select and copy abstract text.
 
 ```typescript
 const rawScore = paper.relevanceScore ?? 0;
